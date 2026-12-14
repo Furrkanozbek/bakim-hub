@@ -1,0 +1,256 @@
+@page "/hk"
+@page "/hk/{VarlikId:long}"
+@layout HkFormLayout
+@inject HavaKacakServisi Servis
+@inject HavaKacakVarlikServisi Varliklar
+
+@* QR ile açılan hava kaçak bildirim formu. Statik SSR + js/hava-kacak.js (telefonda Blazor bağlantısı gerekmez).
+   Giriş zorunlu değilse anonim kullanılabilir; Hub'a girişliyse bildiren adı hesaptan gelir. *@
+
+<PageTitle>Hava Kaçağı Bildir · Prometeon</PageTitle>
+
+<div class="hk-sayfa">
+    <header class="hk-ust">
+        <img src="img/prometeon-logo.png" alt="Prometeon" class="hk-logo logo-acik" />
+        <img src="img/prometeon-logo-white.png" alt="Prometeon" class="hk-logo logo-koyu" />
+        <div class="hk-baslik">
+            <span class="hk-baslik-ikon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+            </span>
+            <div>
+                <h1>Hava Kaçağı Bildir</h1>
+                <p>Bildiriminiz Fiix'te Düzeltici Bakım iş emri olarak açılır.</p>
+            </div>
+        </div>
+    </header>
+
+    @if (!_ayar.Aktif)
+    {
+        <div class="hk-kart hk-bilgi">
+            <strong>Bildirim formu şu an kapalı.</strong>
+            <p>Hava kaçağını lütfen bakım ekibine telefonla bildirin.</p>
+        </div>
+    }
+    else if (_ayar.GirisZorunlu && _kullanici is null)
+    {
+        <div class="hk-kart hk-bilgi">
+            <strong>Giriş gerekiyor</strong>
+            <p>Bildirim yapmak için Bakım Hub hesabınızla giriş yapın.</p>
+            <a class="hk-dugme hk-dugme-ana" href="@($"Account/Login?ReturnUrl={Uri.EscapeDataString("/" + _buSayfa)}")">Giriş yap</a>
+        </div>
+    }
+    else
+    {
+        <form id="hk-form" class="hk-form" novalidate autocomplete="on"
+              data-varlik="@VarlikId" data-qr="@(VarlikId is null ? "0" : "1")"
+              data-kullanici="@_kullanici">
+            <AntiforgeryToken />
+
+            @* ---------- 1. Nerede? Kısım → Makine → Alt ekipman ---------- *@
+            <section class="hk-kart" aria-labelledby="hk-b1">
+                <h2 id="hk-b1"><span class="hk-no">1</span> Kaçak nerede?</h2>
+                <p class="hk-yardim">Kısmı ve makineyi seçin; kaçak bir parçadaysa alt ekipmanı da seçin.</p>
+
+                <div class="hk-konum">
+                    <label class="hk-alan">
+                        <span>Kısım</span>
+                        <select id="hk-kisim" required>
+                            <option value="">Yükleniyor…</option>
+                        </select>
+                    </label>
+                    <label class="hk-alan">
+                        <span>Makine</span>
+                        <select id="hk-makine" disabled>
+                            <option value="">Önce kısım seçin</option>
+                        </select>
+                    </label>
+                    <label class="hk-alan">
+                        <span>Alt ekipman <span class="hk-istege">isteğe bağlı</span></span>
+                        <select id="hk-alt" disabled>
+                            <option value="">Önce makine seçin</option>
+                        </select>
+                    </label>
+                </div>
+
+                <label class="hk-ara">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" /><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+                    <input id="hk-ara" type="search" placeholder="ya da makine kodu / adı ile bulun" autocomplete="off" enterkeyhint="search" />
+                </label>
+                <ul id="hk-liste" class="hk-liste" aria-live="polite" hidden></ul>
+
+                <div id="hk-tekrar-uyari" class="hk-uyari" hidden></div>
+            </section>
+
+            @* ---------- 2. Şiddet ---------- *@
+            <section class="hk-kart" aria-labelledby="hk-b2">
+                <h2 id="hk-b2"><span class="hk-no">2</span> Kaçak ne kadar büyük?</h2>
+                <div class="hk-siddetler" role="radiogroup" aria-labelledby="hk-b2">
+                    @foreach (var (deger, ad, aciklama, dalga) in Siddetler)
+                    {
+                        <label class="hk-siddet hk-siddet-@deger.ToString().ToLowerInvariant()">
+                            <input type="radio" name="siddet" value="@deger" />
+                            <span class="hk-siddet-ikon" aria-hidden="true">
+                                <svg viewBox="0 0 32 24">
+                                    @for (var i = 0; i < 3; i++)
+                                    {
+                                        <path d="@($"M{4 + i * 8} 4c4 4 4 12 0 16")" fill="none" stroke="currentColor" stroke-width="2.4"
+                                              stroke-linecap="round" opacity="@(i < dalga ? "1" : ".22")" />
+                                    }
+                                </svg>
+                            </span>
+                            <span class="hk-siddet-ad">@ad</span>
+                            <span class="hk-siddet-aciklama">@aciklama</span>
+                        </label>
+                    }
+                </div>
+            </section>
+
+            @* ---------- 3. Kaçak noktası ---------- *@
+            <section class="hk-kart" aria-labelledby="hk-b3">
+                <h2 id="hk-b3"><span class="hk-no">3</span> Nereden kaçıyor?</h2>
+                <div class="hk-cipler" role="radiogroup" aria-labelledby="hk-b3">
+                    @foreach (var n in Enum.GetValues<KacakNoktasi>())
+                    {
+                        <label class="hk-cip">
+                            <input type="radio" name="nokta" value="@n" />
+                            <span>@HavaKacakMetinleri.Of(n)</span>
+                        </label>
+                    }
+                </div>
+            </section>
+
+            @* ---------- 4. Fotoğraf ---------- *@
+            <section class="hk-kart" aria-labelledby="hk-b4">
+                <h2 id="hk-b4"><span class="hk-no">4</span> Fotoğraf <span class="hk-istege">isteğe bağlı</span></h2>
+                <p class="hk-yardim">Kaçağın yerini gösteren en fazla @HavaKacakServisi.EnFazlaFoto fotoğraf. İş emrinin dosyalarına eklenir.</p>
+                <div class="hk-foto-dugmeler">
+                    <label class="hk-dugme hk-dugme-ikincil">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2" /></svg>
+                        Fotoğraf çek
+                        <input id="hk-kamera" type="file" accept="image/*" capture="environment" hidden />
+                    </label>
+                    <label class="hk-dugme hk-dugme-ikincil">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2" /><path d="m3 16 5-5 4 4 3-3 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg>
+                        Galeriden seç
+                        <input id="hk-galeri" type="file" accept="image/*" multiple hidden />
+                    </label>
+                </div>
+                <div id="hk-fotolar" class="hk-fotolar"></div>
+            </section>
+
+            @* ---------- 5. Açıklama ---------- *@
+            <section class="hk-kart" aria-labelledby="hk-b5">
+                <h2 id="hk-b5"><span class="hk-no">5</span> Açıklama <span class="hk-istege">isteğe bağlı</span></h2>
+                <textarea id="hk-aciklama" name="aciklama" rows="3" maxlength="1000"
+                          placeholder="Örn. silindir arkasındaki rakordan sürekli ıslık sesi geliyor"></textarea>
+            </section>
+
+            @* ---------- Bildiren ---------- *@
+            <section class="hk-kart" aria-labelledby="hk-b6">
+                <h2 id="hk-b6">Bildiren</h2>
+                @if (_kullanici is not null)
+                {
+                    <p class="hk-bildiren-hesap">
+                        <span class="hk-avatar">@_basHarfler</span>
+                        <span><strong>@_kullanici</strong><br /><span class="hk-yardim">Bakım Hub hesabınızla bildiriyorsunuz.</span></span>
+                    </p>
+                }
+                else
+                {
+                    <div class="hk-alanlar">
+                        <label class="hk-alan">
+                            <span>Ad Soyad</span>
+                            <input id="hk-ad" name="ad" type="text" maxlength="150" autocomplete="name" required />
+                        </label>
+                        <label class="hk-alan">
+                            <span>Telefon / dahili <span class="hk-istege">isteğe bağlı</span></span>
+                            <input id="hk-telefon" name="telefon" type="tel" maxlength="50" autocomplete="tel" />
+                        </label>
+                    </div>
+                }
+            </section>
+
+            <div id="hk-hata" class="hk-hata" role="alert" hidden></div>
+
+            <div class="hk-gonder-cubuk">
+                <button id="hk-gonder" type="submit" class="hk-dugme hk-dugme-ana hk-dugme-buyuk">
+                    <span class="hk-gonder-metin">Bildirimi gönder</span>
+                    <span class="hk-ilerleme" aria-hidden="true"><span id="hk-ilerleme-cubuk"></span></span>
+                </button>
+            </div>
+        </form>
+
+        @* ---------- Sonuç ---------- *@
+        <section id="hk-sonuc" class="hk-kart hk-sonuc" hidden aria-live="assertive">
+            <div class="hk-sonuc-ikon" aria-hidden="true">
+                <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="3" /><path d="m14 25 7 7 13-15" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </div>
+            <h2 id="hk-sonuc-baslik">Teşekkürler!</h2>
+            <p id="hk-sonuc-mesaj"></p>
+            <div id="hk-sonuc-isemri" class="hk-sonuc-isemri" hidden>
+                <span>Fiix iş emri no</span>
+                <strong id="hk-sonuc-kod"></strong>
+            </div>
+            <p class="hk-yardim" id="hk-sonuc-kayit"></p>
+            <a id="hk-yeni" class="hk-dugme hk-dugme-ikincil" href="@_buSayfa">Yeni bildirim</a>
+        </section>
+
+        <noscript><div class="hk-kart hk-hata">Bu form için tarayıcınızda JavaScript açık olmalı.</div></noscript>
+        <script src="js/hava-kacak.js" defer></script>
+    }
+
+    <footer class="hk-alt">Prometeon · Bakım Departmanı</footer>
+</div>
+
+@code {
+    [Parameter] public long? VarlikId { get; set; }
+
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    private static readonly (KacakSiddeti Deger, string Ad, string Aciklama, int Dalga)[] Siddetler =
+    {
+        (KacakSiddeti.Kucuk, "Küçük", "Yakından / köpükle fark ediliyor", 1),
+        (KacakSiddeti.Orta, "Orta", "Yakından duyuluyor", 2),
+        (KacakSiddeti.Buyuk, "Büyük", "Uzaktan duyuluyor, akış hissediliyor", 3)
+    };
+
+    private HavaKacakAyari _ayar = new();
+    private string? _kullanici;
+    private string _basHarfler = "";
+    private string _buSayfa = "hk";
+    private VarlikDugumu? _onSecili;
+    private string? _onSeciliTur;
+    private string? _onSeciliYol;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _ayar = await Servis.AyarAsync();
+        _buSayfa = VarlikId is null ? "hk" : $"hk/{VarlikId}";
+
+        var user = HttpContext.User;
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            _kullanici = user.GetDisplayName();
+            _basHarfler = user.GetInitials();
+        }
+
+        // QR ile açıldıysa seçili ekipmanı sunucuda hemen göster (liste yüklenmeyi beklemesin)
+        if (VarlikId is long id)
+        {
+            try
+            {
+                var agac = await Varliklar.AgacAsync(HttpContext.RequestAborted);
+                _onSecili = agac.Bul(id);
+                if (_onSecili is not null)
+                {
+                    _onSeciliTur = HavaKacakMetinleri.Of(_onSecili.Tur, agac.AltEkipmanMi(_onSecili));
+                    _onSeciliYol = agac.YolMetni(id);
+                }
+            }
+            catch (Exception ex) when (ex is FiixApiException or HttpRequestException or TaskCanceledException)
+            {
+                // Ekipman listesi alınamadıysa form yine açılır; JS tekrar dener ve hatayı gösterir.
+            }
+        }
+    }
+}

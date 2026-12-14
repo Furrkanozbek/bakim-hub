@@ -1,0 +1,14 @@
+@if (Seviye is { } s)
+{
+    <span class="rozet oncelik-@((int)s)" title="@s.Metin()">@(Kisa ? s.KisaMetin() : s.Metin())</span>
+}
+else
+{
+    <span class="rozet bos">@Bos</span>
+}
+
+@code {
+    [Parameter] public OncelikSeviyesi? Seviye { get; set; }
+    [Parameter] public bool Kisa { get; set; } = true;
+    [Parameter] public string Bos { get; set; } = "—";
+}

@@ -1,0 +1,383 @@
+@page "/is-emri/toplu"
+@attribute [Authorize]
+@implements IDisposable
+@inject FiixIsEmriServisi Servis
+@inject ISnackbar Snackbar
+
+<PageTitle>Excel ile toplu · Fiix İş Emri</PageTitle>
+
+<div class="ie-modul">
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="pb-2">
+    <IeSekmeler Aktif="toplu" Aciklama="Şablonu doldurun, yükleyin, kontrol edip gönderin. Her satır bir iş tanımı; aynı İş Emri No tek iş emri olur." />
+
+    @if (_yetkili is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_yetkili == false)
+    {
+        <div class="ie-bant dikkat">
+            <MudIcon Icon="@Icons.Material.Outlined.Lock" Class="ie-bant-ikon" />
+            <div>Fiix'te iş emri açma yetkiniz yok. Yöneticinizden "Fiix İş Emri" yetkisini isteyin.</div>
+        </div>
+    }
+    else
+    {
+        var gecerli = _isEmirleri.Count(x => x.Gecerli && x.Sonuc?.Basarili != true);
+        var hatali = _isEmirleri.Count(x => !x.Gecerli);
+        var acilan = _isEmirleri.Count(x => x.Sonuc?.Basarili == true);
+        var fiixHatasi = _isEmirleri.Count(x => x.Sonuc is { Basarili: false });
+        var gorevSayisi = _isEmirleri.Where(x => x.Gecerli && x.Sonuc?.Basarili != true).Sum(x => Math.Max(1, x.Girdi.Gorevler.Count));
+        var gonderilecek = Math.Min(gecerli, Servis.Ayar.ExcelEnFazlaIsEmri);
+
+        @* ---------- Manşet: önce veri ---------- *@
+        <div class="ie-manset">
+            @if (_isEmirleri.Count == 0)
+            {
+                <div class="ie-manset-ust">Toplu yükleme</div>
+                <h2>Excel dosyasını seçin; iş emirleri Fiix'e gönderilmeden önce burada kontrol edilir.</h2>
+            }
+            else
+            {
+                <div class="ie-manset-ust">@_dosyaAdi · @_isEmirleri.Count iş emri, @_isEmirleri.Sum(x => x.Girdi.Gorevler.Count) iş tanımı</div>
+                <h2>
+                    @if (gecerli > 0)
+                    {
+                        <span><b>@gecerli</b> iş emri gönderilmeye hazır</span>
+                    }
+                    else if (acilan > 0)
+                    {
+                        <span><b>@acilan</b> iş emri Fiix'te açıldı</span>
+                    }
+                    else
+                    {
+                        <span>Gönderilecek iş emri yok</span>
+                    }
+                    @if (hatali > 0)
+                    {
+                        <span> · <b class="olumsuz">@hatali</b> hatalı</span>
+                    }
+                </h2>
+            }
+        </div>
+
+        @* ---------- Dosya ---------- *@
+        <label class="ie-yukle">
+            <InputFile OnChange="DosyaSecildi" accept=".xlsx" disabled="@(_okunuyor || _gonderiliyor)" />
+            @if (_okunuyor)
+            {
+                <MudProgressCircular Indeterminate="true" Color="Color.Primary" Size="Size.Small" />
+                <div><b>Dosya okunuyor</b><small>Satırlar Fiix listeleriyle eşleştiriliyor</small></div>
+            }
+            else
+            {
+                <MudIcon Icon="@Icons.Material.Outlined.UploadFile" Color="Color.Primary" Style="font-size:2.2rem" />
+                <div>
+                    <b>@(_dosyaAdi is null ? "Excel dosyasını sürükleyin ya da seçin" : "Başka bir dosya seçin")</b>
+                    <small>Yalnızca .xlsx, en fazla 10 MB. Boş şablon: sağ üstteki "Excel şablonu".</small>
+                </div>
+            }
+        </label>
+        @foreach (var h in _dosyaHatalari)
+        {
+            <div class="ie-bant olumsuz">
+                <MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" Class="ie-bant-ikon" />
+                <div>@h</div>
+            </div>
+        }
+
+        @if (_isEmirleri.Count > 0)
+        {
+            <MudTable Items="_isEmirleri" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Md"
+                      T="TopluIsEmriKaydi" RowsPerPage="100" Class="ie-tablo">
+                <HeaderContent>
+                    <MudTh>No</MudTh>
+                    <MudTh>Satır</MudTh>
+                    <MudTh>Kısım / makine</MudTh>
+                    <MudTh>Bakım tipi</MudTh>
+                    <MudTh>Öncelik</MudTh>
+                    <MudTh>Sorun</MudTh>
+                    <MudTh>Atanan</MudTh>
+                    <MudTh>İş tanımları</MudTh>
+                    <MudTh>Süre</MudTh>
+                    <MudTh>Durum</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="No"><b>@context.No</b></MudTd>
+                    <MudTd DataLabel="Satır" Class="ie-soluk">@context.SatirMetni</MudTd>
+                    <MudTd DataLabel="Makine" Style="max-width:260px">
+                        @if (context.KisimAdi is not null)
+                        {
+                            <div class="ie-soluk" style="font-size:.76rem">@context.KisimAdi</div>
+                        }
+                        @(context.MakineYolu ?? "—")
+                    </MudTd>
+                    <MudTd DataLabel="Bakım tipi">@(context.BakimTipiAdi ?? "—")</MudTd>
+                    <MudTd DataLabel="Öncelik">@(context.OncelikAdi ?? "—")</MudTd>
+                    <MudTd DataLabel="Sorun" Style="max-width:280px;white-space:pre-wrap">@IeGorunum.Kisa(context.Girdi.Aciklama, 150)</MudTd>
+                    <MudTd DataLabel="Atanan">@(context.AtananAdi ?? "—")</MudTd>
+                    <MudTd DataLabel="İş tanımları" Style="min-width:240px">
+                        @if (context.Girdi.Gorevler.Count == 0)
+                        {
+                            <span class="ie-soluk">—</span>
+                        }
+                        @foreach (var t in context.Girdi.Gorevler)
+                        {
+                            var turAdi = TurAdi(t.Tur);
+                            <div class="ie-satir-gorev">
+                                <span class="ie-durum @IeGorunum.TurSinifi(turAdi)" style="font-weight:400">@IeGorunum.Kisa(t.Aciklama, 56)</span>
+                                @if (t.SureDk is > 0)
+                                {
+                                    <span class="ie-soluk">@IeGorunum.Sure(t.SureDk.Value)</span>
+                                }
+                                @if (t.AtananId is long a)
+                                {
+                                    <span class="ie-soluk">· @KullaniciAdi(a)</span>
+                                }
+                            </div>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Süre" Style="white-space:nowrap;min-width:120px">
+                        @if (context.Girdi.ToplamDakika > 0)
+                        {
+                            <b>@IeGorunum.Saat(context.Girdi.ToplamDakika) sa</b>
+                            <div class="ie-soluk" style="font-size:.78rem">@IeGorunum.Sure(context.Girdi.ToplamDakika)</div>
+                            <IeSerit Mini="true" Parcalar="@Parcalar(context)" />
+                        }
+                        else
+                        {
+                            <span class="ie-soluk">—</span>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Durum" Style="min-width:220px">
+                        @if (context.Gonderiliyor)
+                        {
+                            <span class="ie-durum dikkat">Gönderiliyor</span>
+                        }
+                        else if (context.Sonuc is { Basarili: true } ok)
+                        {
+                            <span class="ie-durum kod @(ok.Uyarilar.Count > 0 ? "dikkat" : "olumlu")">@(ok.Kod ?? $"#{ok.Id}")</span>
+                            @foreach (var u in ok.Uyarilar)
+                            {
+                                <div class="ie-dikkat-metin">@u</div>
+                            }
+                        }
+                        else if (context.Sonuc is { Basarili: false } hata)
+                        {
+                            <span class="ie-durum olumsuz">Fiix hatası</span>
+                            <div class="ie-hata-metin">@hata.Hata</div>
+                        }
+                        else if (!context.Gecerli)
+                        {
+                            <span class="ie-durum olumsuz">Hatalı</span>
+                            @foreach (var h in context.Hatalar)
+                            {
+                                <div class="ie-hata-metin">@h</div>
+                            }
+                        }
+                        else
+                        {
+                            <span class="ie-durum">Hazır</span>
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+
+            @if (acilan > 0)
+            {
+                <section class="ie-bolum" style="height:auto;margin-top:22px">
+                    <div class="ie-bolum-baslik">
+                        <h2>Açılan iş emirleri</h2>
+                        <small>No · Fiix kodu · makine · sorun (kopyalayıp saklayabilirsiniz)</small>
+                    </div>
+                    <pre style="font-size:.84rem;margin:0;white-space:pre-wrap;font-family:inherit">@AcilanlarMetni()</pre>
+                </section>
+            }
+
+            @* ---------- Gönder çubuğu ---------- *@
+            <div class="ie-cubuk">
+                <div class="ie-cetvel">
+                    <div>
+                        <b>@gonderilecek</b>
+                        <span>Gönderilecek</span>
+                    </div>
+                    <div>
+                        <b class="@(acilan > 0 ? "olumlu" : "")">@acilan</b>
+                        <span>Açıldı</span>
+                    </div>
+                    <div>
+                        <b class="@(hatali + fiixHatasi > 0 ? "olumsuz" : "")">@(hatali + fiixHatasi)</b>
+                        <span>Hatalı</span>
+                    </div>
+                    <div>
+                        <b>~@(gecerli * (Servis.Ayar.TopluIstekKullan ? 3 : 2) + (Servis.Ayar.TopluIstekKullan ? 0 : gorevSayisi))</b>
+                        <span>Fiix API çağrısı</span>
+                    </div>
+                </div>
+                <div class="ie-cubuk-sag">
+                    <MudSelect T="long?" @bind-Value="_durumId" ToStringFunc="@(id => id is long i ? _l?.Durumlar.FirstOrDefault(x => x.Id == i)?.Ad : null)" Label="Durum" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               AnchorOrigin="Origin.TopCenter" Style="width:200px" Disabled="_gonderiliyor">
+                        @foreach (var d in _l?.Durumlar ?? new())
+                        {
+                            <MudSelectItem T="long?" Value="@d.Id">@d.Ad</MudSelectItem>
+                        }
+                    </MudSelect>
+                    @if (_gonderiliyor)
+                    {
+                        <span class="ie-metin-2" style="font-variant-numeric:tabular-nums">@_gonderilen / @_hedef</span>
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="Durdur">Durdur</MudButton>
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" StartIcon="@Icons.Material.Outlined.Send"
+                               Disabled="@(_gonderiliyor || gecerli == 0)" OnClick="GonderAsync">
+                        @(gecerli == 0 ? "Gönderilecek yok" : $"{gonderilecek} iş emrini gönder")
+                    </MudButton>
+                </div>
+                @if (_gonderiliyor)
+                {
+                    <MudProgressLinear Color="Color.Primary" Value="@(_hedef == 0 ? 0 : 100.0 * _gonderilen / _hedef)" Style="width:100%;margin-top:10px" />
+                }
+            </div>
+            @if (gecerli > Servis.Ayar.ExcelEnFazlaIsEmri)
+            {
+                <div class="ie-soluk" style="font-size:.8rem;margin-top:8px">
+                    Tek seferde en fazla @Servis.Ayar.ExcelEnFazlaIsEmri iş emri gönderilir (Fiix günlük API kotası 1.000); kalanlar için tekrar basın.
+                </div>
+            }
+        }
+    }
+</MudContainer>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private const long EnBuyukDosya = 10 * 1024 * 1024;
+
+    private bool? _yetkili;
+    private bool _okunuyor, _gonderiliyor;
+    private string? _dosyaAdi;
+    private List<string> _dosyaHatalari = new();
+    private IsEmriListeleri? _l;
+    private List<TopluIsEmriKaydi> _isEmirleri = new();
+    private long? _durumId;
+    private int _gonderilen, _hedef;
+    private CancellationTokenSource? _iptal;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _yetkili = await Servis.YetkiliMiAsync((await AuthState).User);
+    }
+
+    private async Task DosyaSecildi(InputFileChangeEventArgs e)
+    {
+        _okunuyor = true;
+        _dosyaHatalari = new();
+        _isEmirleri = new();
+        _dosyaAdi = e.File.Name;
+        StateHasChanged();
+        try
+        {
+            if (!e.File.Name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+            {
+                _dosyaHatalari.Add("Yalnızca .xlsx dosyası yüklenebilir (Excel'de \"Farklı kaydet → Excel Çalışma Kitabı\").");
+                return;
+            }
+            if (e.File.Size > EnBuyukDosya)
+            {
+                _dosyaHatalari.Add("Dosya 10 MB'tan büyük.");
+                return;
+            }
+
+            using var ms = new MemoryStream();
+            await using (var akis = e.File.OpenReadStream(EnBuyukDosya))
+                await akis.CopyToAsync(ms);
+            ms.Position = 0;
+
+            var (satirlar, hatalar) = IsEmriExcel.Oku(ms);
+            _dosyaHatalari.AddRange(hatalar);
+            if (satirlar.Count == 0) return;
+
+            _l = await Servis.ListelerAsync();
+            _durumId ??= _l.VarsayilanDurum?.Id;
+            var agac = await Servis.AgacAsync();
+            if (agac.Dugumler.Count == 0)
+            {
+                _dosyaHatalari.Add("Fiix ekipman listesi henüz alınamadı; makineler eşleştirilemiyor. Biraz sonra tekrar deneyin.");
+                return;
+            }
+            _isEmirleri = IsEmriExcel.Hazirla(satirlar, agac, _l);
+        }
+        catch (Exception ex) when (ex is FiixApiException or HttpRequestException or TaskCanceledException or IOException)
+        {
+            _dosyaHatalari.Add($"Fiix listeleri alınamadı: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            _dosyaHatalari.Add($"Beklenmeyen hata: {ex.GetBaseException().Message}");
+        }
+        finally { _okunuyor = false; }
+    }
+
+    private async Task GonderAsync()
+    {
+        var gonderilecek = _isEmirleri.Where(x => x.Gecerli && x.Sonuc?.Basarili != true).Take(Servis.Ayar.ExcelEnFazlaIsEmri).ToList();
+        if (gonderilecek.Count == 0) return;
+
+        _iptal = new CancellationTokenSource();
+        _gonderiliyor = true;
+        _gonderilen = 0;
+        _hedef = gonderilecek.Count;
+        var user = (await AuthState).User;
+        int basarili = 0, hatali = 0;
+        try
+        {
+            foreach (var ie in gonderilecek)
+            {
+                if (_iptal.IsCancellationRequested) break;
+                ie.Gonderiliyor = true;
+                ie.Girdi.DurumId = _durumId;
+                StateHasChanged();
+                try
+                {
+                    ie.Sonuc = await Servis.AcAsync(ie.Girdi, user.GetUserId(), user.Identity?.Name, user.GetDisplayName(),
+                        $"Excel {_dosyaAdi} · no {ie.No}");
+                }
+                catch (Exception ex)
+                {
+                    ie.Sonuc = new IsEmriSonucu(false, null, null, Array.Empty<string>(), ex.Message);
+                }
+                finally { ie.Gonderiliyor = false; }
+
+                if (ie.Sonuc.Basarili) basarili++; else hatali++;
+                _gonderilen++;
+                StateHasChanged();
+            }
+        }
+        finally
+        {
+            _gonderiliyor = false;
+            _iptal.Dispose();
+            _iptal = null;
+        }
+        Snackbar.Add($"{basarili} iş emri açıldı" + (hatali > 0 ? $", {hatali} açılamadı" : "") + ".",
+            hatali > 0 ? Severity.Error : Severity.Normal);
+    }
+
+    private void Durdur() => _iptal?.Cancel();
+
+    private string AcilanlarMetni() => string.Join("\n", _isEmirleri
+        .Where(x => x.Sonuc?.Basarili == true)
+        .Select(x => $"{x.No}\t{x.Sonuc!.Kod ?? "#" + x.Sonuc.Id}\t{x.MakineYolu}\t{IeGorunum.Kisa(x.Girdi.Aciklama, 80)}"));
+
+    private string? TurAdi(int? deger)
+        => (_l?.GorevTurleri ?? Servis.Ayar.EtkinGorevTurleri).FirstOrDefault(t => t.Deger == deger)?.Ad;
+
+    private string KullaniciAdi(long id) => _l?.Kullanicilar.FirstOrDefault(u => u.Id == id)?.Name ?? $"#{id}";
+
+    private IReadOnlyList<IeSerit.Parca> Parcalar(TopluIsEmriKaydi ie) => ie.Girdi.Gorevler
+        .Where(t => !string.IsNullOrWhiteSpace(t.Aciklama) && t.SureDk is > 0)
+        .Select(t => new IeSerit.Parca(t.SureDk!.Value, TurAdi(t.Tur), t.Aciklama!))
+        .ToList();
+
+    public void Dispose() => _iptal?.Cancel();
+}

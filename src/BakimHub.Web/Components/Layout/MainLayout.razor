@@ -1,0 +1,322 @@
+@inherits LayoutComponentBase
+@implements IAsyncDisposable
+@inject AppCatalogService Catalog
+@inject WorkspaceState Workspace
+@inject HubEvents Events
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider AuthProvider
+
+<MudThemeProvider @ref="_themeProvider" Theme="HubTheme.Theme" @bind-IsDarkMode="_isDark" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    @* ---------------- Üst bar ---------------- *@
+    <MudAppBar Elevation="0" Class="hub-appbar">
+        @if (!_focusMode)
+        {
+            <MudIconButton Icon="@Icons.Material.Outlined.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                           OnClick="ToggleDrawer" title="Menüyü aç/kapat" />
+        }
+        <a href="" class="hub-brand">
+            <img src="@(_isDark ? "img/prometeon-logo-white.png" : "img/prometeon-logo.png")"
+                 alt="Prometeon" class="hub-logo" />
+            <span class="hub-brand-divider d-none d-md-block"></span>
+            <span class="hub-brand-title d-none d-md-block">Bakım Uygulamaları</span>
+        </a>
+
+        <MudSpacer />
+
+        <MudMenu Icon="@Icons.Material.Outlined.NotificationsNone" Color="Color.Inherit"
+                 AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" title="Bildirimler">
+            <MudText Typo="Typo.body2" Class="px-4 py-3">Yeni bildirim yok.</MudText>
+        </MudMenu>
+
+        <MudMenu Icon="@TemaIkonu" Color="Color.Inherit" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                 title="Tema: açık / koyu">
+            <MudMenuItem Icon="@Icons.Material.Outlined.LightMode" OnClick="@(() => TemaSecAsync("acik"))">
+                <span style="@(_tema == "acik" ? "font-weight:700" : "")">Açık tema@(_tema == "acik" ? " (seçili)" : "")</span>
+            </MudMenuItem>
+            <MudMenuItem Icon="@Icons.Material.Outlined.DarkMode" OnClick="@(() => TemaSecAsync("koyu"))">
+                <span style="@(_tema == "koyu" ? "font-weight:700" : "")">Koyu tema@(_tema == "koyu" ? " (seçili)" : "")</span>
+            </MudMenuItem>
+            <MudMenuItem Icon="@Icons.Material.Outlined.BrightnessAuto" OnClick="@(() => TemaSecAsync("sistem"))">
+                <span style="@(_tema == "sistem" ? "font-weight:700" : "")">Bilgisayarın ayarı@(_tema == "sistem" ? " (seçili)" : "")</span>
+            </MudMenuItem>
+        </MudMenu>
+
+        <MudIconButton Icon="@(_focusMode ? Icons.Material.Outlined.FullscreenExit : Icons.Material.Outlined.Fullscreen)"
+                       Color="Color.Inherit" OnClick="ToggleFocusMode"
+                       title="@(_focusMode ? "Tam ekrandan çık" : "Tam ekran (menüyü gizle)")" />
+
+        <div class="hub-user d-none d-sm-flex">
+            <MudAvatar Color="Color.Primary" Size="Size.Small">@_user.GetInitials()</MudAvatar>
+            <div class="hub-user-text">
+                <span class="hub-user-name">@_user.GetDisplayName()</span>
+                <span class="hub-user-sub">@_user.Identity?.Name</span>
+            </div>
+        </div>
+
+        <form method="post" action="Account/Logout" class="d-flex">
+            <AntiforgeryToken />
+            <MudIconButton ButtonType="ButtonType.Submit" Icon="@Icons.Material.Outlined.Logout"
+                           Color="Color.Inherit" Edge="Edge.End" title="Güvenli çıkış" />
+        </form>
+    </MudAppBar>
+
+    @* ---------------- Sol menü ---------------- *@
+    @if (!_focusMode)
+    {
+        <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Variant="DrawerVariant.Mini"
+                   Elevation="0" Class="hub-drawer">
+            <MudNavMenu Class="py-2">
+                <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Home">Ana Sayfa</MudNavLink>
+
+                @if (_drawerOpen)
+                {
+                    <div class="hub-nav-section">Uygulamalar</div>
+                }
+                else
+                {
+                    <MudDivider Class="my-2" />
+                }
+
+                @foreach (var app in _apps)
+                {
+                    if (app.IntegrationType == IntegrationType.HubModule)
+                    {
+                        <MudNavLink Href="@app.Url.TrimStart('/')" Match="NavLinkMatch.Prefix" Icon="@IconCatalog.Get(app.Icon)">
+                            @app.Name
+                        </MudNavLink>
+                    }
+                    else if (app.OpenMode == OpenMode.NewTab)
+                    {
+                        <MudNavLink Href="@($"launch/{app.Id}")" Target="_blank" Icon="@IconCatalog.Get(app.Icon)">
+                            <span class="hub-nav-label">@app.Name <MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Class="hub-nav-ext" /></span>
+                        </MudNavLink>
+                    }
+                    else
+                    {
+                        <MudNavLink Href="@($"app/{app.Id}")" Match="NavLinkMatch.All" Icon="@IconCatalog.Get(app.Icon)">
+                            @app.Name
+                        </MudNavLink>
+                    }
+                }
+
+                @if (_apps.Count == 0 && _drawerOpen)
+                {
+                    <div class="hub-nav-empty">Size atanmış uygulama yok.</div>
+                }
+
+                <MudDivider Class="my-2" />
+                <MudNavLink Href="profile/credentials" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Key">
+                    Hesap bilgilerim
+                </MudNavLink>
+
+                <AuthorizeView Roles="@Roles.Admin" Context="adminCtx">
+                    <MudNavGroup Title="Yönetim" Icon="@Icons.Material.Outlined.AdminPanelSettings" Expanded="true">
+                        <MudNavLink Href="admin/applications" Icon="@Icons.Material.Outlined.AppRegistration">Uygulamalar</MudNavLink>
+                        <MudNavLink Href="admin/users" Icon="@Icons.Material.Outlined.People">Kullanıcılar</MudNavLink>
+                        <MudNavLink Href="admin/fiix" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Hub">Fiix bağlantısı</MudNavLink>
+                        <MudNavLink Href="admin/fiix/is-emri" Icon="@Icons.Material.Outlined.Assignment">Fiix iş emri testi</MudNavLink>
+                        <MudNavLink Href="admin/audit" Icon="@Icons.Material.Outlined.History">Denetim kayıtları</MudNavLink>
+                    </MudNavGroup>
+                </AuthorizeView>
+            </MudNavMenu>
+        </MudDrawer>
+    }
+
+    @* ---------------- Ana çalışma alanı ---------------- *@
+    <MudMainContent>
+        <div class="hub-main">
+            @if (Workspace.OpenApps.Count > 0)
+            {
+                <div class="hub-tabs" role="tablist">
+                    @foreach (var a in Workspace.OpenApps)
+                    {
+                        var isActive = a.Id == Workspace.ActiveAppId;
+                        <div class="hub-tab @(isActive ? "active" : "")" role="tab" aria-selected="@isActive"
+                             @onclick="() => GoToApp(a.Id)">
+                            <MudIcon Icon="@IconCatalog.Get(a.Icon)" Size="Size.Small" />
+                            <span>@a.Name</span>
+                            <button class="hub-tab-close" title="Kapat"
+                                    @onclick="() => CloseApp(a.Id)" @onclick:stopPropagation="true">×</button>
+                        </div>
+                    }
+                    <div class="flex-grow-1"></div>
+                    @if (Workspace.ActiveAppId is int activeId)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small"
+                                       OnClick="() => Workspace.Reload(activeId)" title="Yenile" />
+                        <MudIconButton Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small"
+                                       Href="@($"launch/{activeId}")" Target="_blank" title="Yeni sekmede aç" />
+                    }
+                </div>
+            }
+
+            <div class="hub-page @(Workspace.ActiveAppId is null ? "" : "hidden")">
+                @Body
+            </div>
+
+            @if (Workspace.OpenApps.Count > 0)
+            {
+                <div class="hub-frames @(Workspace.ActiveAppId is null ? "hidden" : "")">
+                    @foreach (var a in Workspace.OpenApps)
+                    {
+                        <iframe @key="a.Id" src="@a.FrameSrc" title="@a.Name"
+                                class="hub-frame @(a.Id == Workspace.ActiveAppId ? "" : "hidden")"
+                                allow="fullscreen; clipboard-read; clipboard-write"></iframe>
+                    }
+                </div>
+            }
+        </div>
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private MudThemeProvider _themeProvider = default!;
+    private bool _isDark;
+    private bool _sistemKoyu;
+    private string _tema = "sistem"; // "acik" | "koyu" | "sistem" (tarayıcıda saklanır)
+    private bool _drawerOpen = true;
+    private bool _focusMode;
+    private ClaimsPrincipal _user = new();
+    private List<HubApplication> _apps = new();
+    private DotNetObjectReference<MainLayout>? _selfRef;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _user = state.User;
+        await LoadAppsAsync();
+
+        Workspace.Changed += OnWorkspaceChanged;
+        Events.AppsChanged += OnAppsChangedAsync;
+        Nav.LocationChanged += OnLocationChanged;
+        SyncActiveWithLocation(Nav.Uri);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        // Tema: kullanıcının seçimi (açık / koyu) ya da işletim sistemi tercihi; seçim tarayıcıda saklanır.
+        _sistemKoyu = await _themeProvider.GetSystemPreference();
+        try { _tema = await JS.InvokeAsync<string>("hub.getTheme") ?? "sistem"; }
+        catch (JSException) { _tema = "sistem"; }
+        TemaUygula();
+        await TemaIsaretleAsync();
+        await _themeProvider.WatchSystemPreference(OnSystemPreferenceChanged);
+
+        _selfRef = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("hub.watchFullscreen", _selfRef);
+        StateHasChanged();
+    }
+
+    private async Task LoadAppsAsync()
+    {
+        var userId = _user.GetUserId();
+        _apps = userId is null ? new() : await Catalog.GetUserAppsAsync(userId);
+    }
+
+    private Task OnSystemPreferenceChanged(bool isDark)
+    {
+        _sistemKoyu = isDark;
+        TemaUygula();
+        return InvokeAsync(async () =>
+        {
+            StateHasChanged();
+            await TemaIsaretleAsync();
+        });
+    }
+
+    /// <summary>Sayfaya koyu/açık işareti koyar (modül stilleri için: html[data-hub-koyu]).</summary>
+    private async Task TemaIsaretleAsync()
+    {
+        try { await JS.InvokeVoidAsync("hub.setTheme", _tema, _isDark); }
+        catch (JSException) { }
+    }
+
+    private string TemaIkonu => _tema switch
+    {
+        "acik" => Icons.Material.Outlined.LightMode,
+        "koyu" => Icons.Material.Outlined.DarkMode,
+        _ => Icons.Material.Outlined.BrightnessAuto
+    };
+
+    private void TemaUygula() => _isDark = _tema switch
+    {
+        "acik" => false,
+        "koyu" => true,
+        _ => _sistemKoyu
+    };
+
+    private async Task TemaSecAsync(string tema)
+    {
+        _tema = tema;
+        TemaUygula();
+        await TemaIsaretleAsync();
+    }
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+
+    private async Task ToggleFocusMode()
+    {
+        _focusMode = !_focusMode;
+        try
+        {
+            await JS.InvokeVoidAsync(_focusMode ? "hub.enterFullscreen" : "hub.exitFullscreen");
+        }
+        catch (JSException) { /* tarayıcı tam ekranı reddederse sadece menü gizli kalır */ }
+    }
+
+    [JSInvokable]
+    public Task OnFullscreenChanged(bool isFullscreen)
+    {
+        // Kullanıcı ESC ile tam ekrandan çıkarsa menüyü geri getir.
+        if (!isFullscreen && _focusMode)
+        {
+            _focusMode = false;
+            return InvokeAsync(StateHasChanged);
+        }
+        return Task.CompletedTask;
+    }
+
+    private void GoToApp(int id) => Nav.NavigateTo($"app/{id}");
+
+    private void CloseApp(int id)
+    {
+        var wasActive = Workspace.ActiveAppId == id;
+        Workspace.Close(id);
+        if (wasActive) Nav.NavigateTo("");
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => SyncActiveWithLocation(e.Location);
+
+    private void SyncActiveWithLocation(string uri)
+    {
+        var relative = Nav.ToBaseRelativePath(uri);
+        if (!relative.StartsWith("app/", StringComparison.OrdinalIgnoreCase))
+            Workspace.Deactivate();
+    }
+
+    private void OnWorkspaceChanged() => InvokeAsync(StateHasChanged);
+
+    private Task OnAppsChangedAsync() => InvokeAsync(async () =>
+    {
+        await LoadAppsAsync();
+        Workspace.Retain(_apps.Where(a => a.OpenMode == OpenMode.Embedded).Select(a => a.Id));
+        StateHasChanged();
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        Workspace.Changed -= OnWorkspaceChanged;
+        Events.AppsChanged -= OnAppsChangedAsync;
+        Nav.LocationChanged -= OnLocationChanged;
+        _selfRef?.Dispose();
+        await Task.CompletedTask;
+    }
+}

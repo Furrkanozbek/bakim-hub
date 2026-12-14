@@ -1,0 +1,122 @@
+@page "/admin/users/{UserId}"
+@inject UserAdminService UserAdmin
+@inject AppCatalogService Catalog
+@inject AuditService Audit
+@inject ISnackbar Snackbar
+
+<PageTitle>Uygulama yetkileri · Yönetim</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="admin/users" Class="mb-2">
+        Kullanıcılar
+    </MudButton>
+
+    @if (_user is null && !_loading)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">Kullanıcı bulunamadı.</MudAlert>
+    }
+    else if (_user is not null)
+    {
+        <div class="d-flex align-center gap-3 mb-5">
+            <MudAvatar Color="Color.Primary">@Initials(_user.FullName)</MudAvatar>
+            <div>
+                <MudText Typo="Typo.h5" HtmlTag="h1">@_user.FullName</MudText>
+                <MudText Typo="Typo.body2" Class="hub-muted">
+                    @_user.UserName @(string.IsNullOrEmpty(_user.Department) ? "" : $"· {_user.Department}")
+                    @(_user.IsActive ? "" : "· PASİF HESAP")
+                </MudText>
+            </div>
+        </div>
+
+        <MudText Typo="Typo.subtitle1" Class="mb-2"><b>Uygulama yetkileri</b></MudText>
+        <MudText Typo="Typo.body2" Class="mb-4 hub-muted">
+            Anahtar açık olan uygulamalar kullanıcının sol menüsünde görünür. Değişiklikler anında kaydedilir.
+        </MudText>
+
+        @if (_rows is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else
+        {
+            <MudStack Spacing="2">
+                @foreach (var row in _rows)
+                {
+                    <MudPaper Outlined="true" Class="pa-4">
+                        <div class="d-flex align-center gap-3 flex-wrap">
+                            <AppIcon Icon="@row.App.Icon" Size="36" />
+                            <div class="flex-grow-1">
+                                <div>
+                                    <b>@row.App.Name</b>
+                                    @if (!row.App.IsActive)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text">Uygulama pasif</MudChip>
+                                    }
+                                </div>
+                                <MudText Typo="Typo.caption" Class="hub-muted">
+                                    @DisplayText.Of(row.App.IntegrationType) · @DisplayText.Of(row.App.OpenMode)
+                                </MudText>
+                            </div>
+                            <MudSwitch T="bool" Value="row.IsEnabled" ValueChanged="(bool v) => SetAccessAsync(row, v)"
+                                       Color="Color.Success" Label="@(row.IsEnabled ? "Erişim var" : "Erişim yok")" />
+                        </div>
+
+                        @if (row.IsEnabled && row.App.RequiresCredentials)
+                        {
+                            <MudDivider Class="my-3" />
+                            <MudText Typo="Typo.caption" Class="hub-muted d-block mb-2">
+                                Otomatik giriş için @row.App.Name kimlik bilgisi (şifrelenerek saklanır, geri gösterilmez):
+                            </MudText>
+                            <CredentialEditor Row="row" TargetUserId="@UserId" Actor="_actor" OnChanged="LoadRowsAsync" />
+                        }
+                    </MudPaper>
+                }
+            </MudStack>
+        }
+    }
+</MudContainer>
+
+@code {
+    [Parameter] public string UserId { get; set; } = "";
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private UserListItem? _user;
+    private List<UserAppAccessRow>? _rows;
+    private bool _loading = true;
+    private ClaimsPrincipal _actor = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _actor = (await AuthState).User;
+        _user = await UserAdmin.GetUserAsync(UserId);
+        if (_user is not null) await LoadRowsAsync();
+        _loading = false;
+    }
+
+    private async Task LoadRowsAsync() => _rows = await Catalog.GetAccessMatrixAsync(UserId);
+
+    private async Task SetAccessAsync(UserAppAccessRow row, bool enabled)
+    {
+        try
+        {
+            await Catalog.SetAccessAsync(UserId, row.App.Id, enabled);
+            await Audit.LogAsync(AuditAction.UserAccessChanged, _actor.GetUserId(), _actor.Identity?.Name,
+                applicationId: row.App.Id,
+                details: $"{_user?.UserName} → {row.App.Name}: {(enabled ? "erişim verildi" : "erişim kaldırıldı")}");
+            Snackbar.Add($"{row.App.Name}: {(enabled ? "erişim verildi" : "erişim kaldırıldı")}.",
+                enabled ? Severity.Success : Severity.Info);
+            await LoadRowsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Kaydedilemedi: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private static string Initials(string name)
+    {
+        var p = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return p.Length switch { 0 => "?", 1 => p[0][..1].ToUpperInvariant(), _ => (p[0][..1] + p[^1][..1]).ToUpperInvariant() };
+    }
+}

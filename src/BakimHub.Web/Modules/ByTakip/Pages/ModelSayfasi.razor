@@ -1,0 +1,197 @@
+@page "/by/model"
+@inject OncelikServisi Oncelik
+@inject OlumsuzlukServisi Servis
+
+<PageTitle>YZ modeli · BY Olumsuzluk Takip</PageTitle>
+
+<div class="sayfa-baslik">
+    <div>
+        <h1>YZ öncelik modeli</h1>
+        <p>Tamamen bu bilgisayarda çalışan, sizin onaylı önceliklerinizden öğrenen model. Dış servis / API kullanılmaz.</p>
+    </div>
+    <div class="araclar">
+        <button class="btn birincil" @onclick="Egit" disabled="@_calisiyor">
+            @if (_calisiyor) { <span class="donme"></span> } Modeli şimdi eğit
+        </button>
+    </div>
+</div>
+
+@if (_mesaj is not null)
+{
+    <div class="mesaj @_mesajTuru">@_mesaj</div>
+}
+
+<div class="izgara izgara-2">
+    <div class="kart">
+        <h2>Durum</h2>
+        @if (Oncelik.Model.Bilgi is { } b)
+        {
+            <table class="tablo">
+                <tbody>
+                    <tr><td>Son eğitim</td><td><b>@b.EgitimZamani.ToString("dd.MM.yyyy HH:mm")</b></td></tr>
+                    <tr><td>Eğitim örneği</td><td><b>@b.OrnekSayisi</b> onaylı kayıt</td></tr>
+                    <tr><td>Sınıf dağılımı</td><td>@(string.Join(" · ", b.SinifDagilimi.Select(kv => $"{kv.Key}: {kv.Value}")))</td></tr>
+                    <tr><td>Model tek başına</td><td>@Yuzde(b.ModelDogruluk) tam isabet · @Yuzde(b.ModelBirSeviyeDogruluk) en fazla 1 seviye sapma</td></tr>
+                    <tr><td>Model + kurallar (kullanılan)</td><td><b>@Yuzde(b.HibritDogruluk)</b> tam isabet · <b>@Yuzde(b.HibritBirSeviyeDogruluk)</b> en fazla 1 seviye sapma</td></tr>
+                </tbody>
+            </table>
+            <p class="kucuk-yazi" style="margin-top:8px">Başarım, eğitim verisinin bir kısmı saklanarak (katmanlı çapraz doğrulama) ölçülür.</p>
+        }
+        else
+        {
+            <p>Model henüz eğitilmedi; öncelikler şu an yalnızca kural motoruyla hesaplanıyor.</p>
+        }
+        <p>Onaylı öncelikli kayıt sayısı: <b>@_etiketli</b>
+            <span class="kucuk-yazi">(Excel geçmişi + kullanıcı kararları; eğitim için en az 30)</span></p>
+    </div>
+
+    <div class="kart">
+        <h2>Nasıl çalışır?</h2>
+        <ol style="margin:0; padding-left:18px; line-height:1.6">
+            <li><b>Model (ML.NET):</b> iş adı, açıklama, not ve OpenWork teknisyen notları Türkçe karaktersiz biçime getirilir;
+                kelime ve harf grupları + ekipman + disiplin özelliklerinden 4 öncelik sınıfının olasılığı hesaplanır.</li>
+            <li><b>Kurallar:</b> emniyet / bypass / acil stop (İSG), duruş, kaçak, seviye düşük, aşınma gibi ifadeler puan ekler.
+                İSG kuralları skoru en az <i>Acil</i> seviyesine çeker.</li>
+            <li><b>Bağlam:</b> kaç gündür açık olduğu, termin, OpenWork'te tekrar sayısı, makina kritikliği ve yedek parça durumu.</li>
+            <li><b>Öğrenme:</b> bir önceliği onayladığınızda ya da değiştirdiğinizde kayıt eğitim verisine girer;
+                10 yeni etiket biriktiğinde model kendini yeniden eğitir.</li>
+        </ol>
+    </div>
+</div>
+
+<div class="kart">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap">
+        <h2 style="margin:0">Kurallar</h2>
+        <div class="araclar">
+            <button class="btn" @onclick="KurallariYenile">↻ Dosyadan yeniden yükle</button>
+            <button class="btn tehlike" @onclick="VarsayilanaDon">Varsayılana dön</button>
+        </div>
+    </div>
+    <p class="kucuk-yazi">Kural dosyası: <span class="kod">@Oncelik.Kurallar.DosyaYolu</span> — Not Defteri ile düzenleyip "Dosyadan yeniden yükle" deyin.
+        Kalıplar kök eşleşmesidir ("kaca" → kaçak, kaçağı); başına "=" konursa tam kelime aranır.</p>
+    @if (Oncelik.Kurallar.SonHata is { } h)
+    {
+        <div class="mesaj hata">Kural dosyası okunamadı, önceki kurallar kullanılıyor: @h</div>
+    }
+    <div class="tablo-kap">
+        <table class="tablo">
+            <thead><tr><th>Kural</th><th>Açıklama</th><th class="sayi">Puan</th><th>Taban</th><th>Kalıplar</th></tr></thead>
+            <tbody>
+                @foreach (var k in Oncelik.Kurallar.Ayarlar.Kurallar)
+                {
+                    <tr>
+                        <td class="dar"><b>@k.Ad</b> @if (k.Isg) {<span class="isg">İSG</span>}</td>
+                        <td>@k.Aciklama</td>
+                        <td class="sayi">@k.Puan.ToString("+0;-0")</td>
+                        <td class="dar">@(k.TabanSkor is { } t ? OncelikHesaplayici.SeviyeBul(t, Oncelik.Kurallar.Ayarlar).KisaMetin() : "")</td>
+                        <td class="kucuk-yazi">
+                            @(string.Join(", ", k.Kaliplar))
+                            @if (k.GerekliKaliplar.Count > 0)
+                            {
+                                <div><i>ve şunlardan biri:</i> @(string.Join(", ", k.GerekliKaliplar))</div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @{ var a = Oncelik.Kurallar.Ayarlar; }
+    <p class="kucuk-yazi" style="margin-top:10px">
+        Eşikler: Acil ≥ @a.Esikler.Acil · Yüksek ≥ @a.Esikler.Yuksek · Orta ≥ @a.Esikler.Orta ·
+        model varken kural ağırlığı @a.KuralAgirligiModelVarken · başlangıç skoru (model yokken) @a.TabanSkor
+    </p>
+</div>
+
+<div class="kart">
+    <h2>Eğitim geçmişi</h2>
+    @if (_gecmis.Count == 0)
+    {
+        <p class="soluk">Henüz eğitim yapılmadı.</p>
+    }
+    else
+    {
+        <table class="tablo">
+            <thead><tr><th>Zaman</th><th class="sayi">Örnek</th><th>Dağılım</th><th class="sayi">Model</th><th class="sayi">Hibrit</th><th class="sayi">Hibrit ±1</th></tr></thead>
+            <tbody>
+                @foreach (var k in _gecmis)
+                {
+                    <tr>
+                        <td class="dar">@k.Zaman.ToString("dd.MM.yyyy HH:mm")</td>
+                        <td class="sayi">@k.OrnekSayisi</td>
+                        <td class="kucuk-yazi">@k.SinifDagilimi</td>
+                        <td class="sayi">@Yuzde(k.ModelDogruluk)</td>
+                        <td class="sayi">@Yuzde(k.HibritDogruluk)</td>
+                        <td class="sayi">@Yuzde(k.HibritBirSeviyeDogruluk)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private bool _calisiyor;
+    private string? _mesaj;
+    private string _mesajTuru = "bilgi";
+    private int _etiketli;
+    private List<ModelEgitimKaydi> _gecmis = new();
+
+    protected override async Task OnInitializedAsync() => await Yukle();
+
+    private async Task Yukle()
+    {
+        _etiketli = await Oncelik.EtiketliKayitSayisiAsync();
+        _gecmis = await Servis.EgitimGecmisiAsync();
+    }
+
+    private static string Yuzde(double? d) => d is { } v ? "%" + (v * 100).ToString("0") : "—";
+
+    private async Task Egit()
+    {
+        _calisiyor = true;
+        _mesaj = null;
+        try
+        {
+            var k = await Oncelik.ModeliEgitAsync();
+            _mesaj = $"Model {k.OrnekSayisi} kayıtla eğitildi; tüm açık kayıtların skoru güncellendi.";
+            _mesajTuru = "basari";
+            Servis.DegistiBildir();
+        }
+        catch (Exception ex)
+        {
+            _mesaj = ex.Message;
+            _mesajTuru = "hata";
+        }
+        finally
+        {
+            _calisiyor = false;
+            await Yukle();
+        }
+    }
+
+    private async Task KurallariYenile()
+    {
+        if (Oncelik.Kurallar.Yenile())
+        {
+            await Oncelik.TumunuYenidenHesaplaAsync();
+            _mesaj = "Kurallar yüklendi ve skorlar yeniden hesaplandı.";
+            _mesajTuru = "basari";
+            Servis.DegistiBildir();
+        }
+        else
+        {
+            _mesaj = "Kural dosyası okunamadı: " + Oncelik.Kurallar.SonHata;
+            _mesajTuru = "hata";
+        }
+    }
+
+    private async Task VarsayilanaDon()
+    {
+        Oncelik.Kurallar.VarsayilanaDon();
+        await Oncelik.TumunuYenidenHesaplaAsync();
+        _mesaj = "Varsayılan kurallar geri yüklendi.";
+        _mesajTuru = "basari";
+        Servis.DegistiBildir();
+    }
+}

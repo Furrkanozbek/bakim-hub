@@ -1,0 +1,107 @@
+@page "/by/tanimlar"
+@inject OlumsuzlukServisi Servis
+@inject OncelikServisi Oncelik
+
+<PageTitle>Tanımlar · BY Olumsuzluk Takip</PageTitle>
+
+<div class="sayfa-baslik">
+    <div>
+        <h1>Tanımlar</h1>
+        <p>Makina kritikliği YZ skoruna bağlam puanı olarak eklenir. Listeler, kayıt formundaki öneri listeleridir.</p>
+    </div>
+</div>
+
+@if (_mesaj is not null)
+{
+    <div class="mesaj basari">@_mesaj</div>
+}
+
+<div class="izgara izgara-2">
+    <div class="kart">
+        <h2>Makinalar</h2>
+        <table class="tablo">
+            <thead><tr><th>Kod</th><th>Ad</th><th>Kritiklik (1–5)</th><th>Aktif</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var m in _makinalar)
+                {
+                    <tr>
+                        <td class="dar"><b>@m.Kod</b></td>
+                        <td><input type="text" @bind="m.Ad" /></td>
+                        <td class="dar">
+                            <select @bind="m.Kritiklik">
+                                @for (var i = 1; i <= 5; i++)
+                                {
+                                    var deger = i;
+                                    <option value="@deger">@(deger + (deger == 3 ? " (normal)" : deger == 5 ? " (çok kritik)" : deger == 1 ? " (düşük)" : ""))</option>
+                                }
+                            </select>
+                        </td>
+                        <td class="dar"><input type="checkbox" @bind="m.Aktif" /></td>
+                        <td class="dar"><button class="btn kucuk" @onclick="@(() => MakinaKaydet(m))">Kaydet</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="kart">
+        <h2>Listeler</h2>
+        @foreach (var (ad, baslik) in ListeAdlari.Tumu)
+        {
+            var liste = _listeler.TryGetValue(ad, out var l) ? l : new List<string>();
+            <div style="margin-bottom:14px">
+                <h3>@baslik</h3>
+                <div>
+                    @foreach (var d in liste)
+                    {
+                        <span class="cip">@d <button title="Sil" @onclick="@(() => Sil(ad, d))">×</button></span>
+                    }
+                </div>
+                <div class="filtreler" style="margin:6px 0 0">
+                    <input type="text" placeholder="Yeni değer…" value="@Yeni(ad)" @onchange="@(e => _yeniDegerler[ad] = e.Value?.ToString() ?? "")" />
+                    <button class="btn kucuk" @onclick="@(() => Ekle(ad))">Ekle</button>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private List<Makina> _makinalar = new();
+    private Dictionary<string, List<string>> _listeler = new();
+    private readonly Dictionary<string, string> _yeniDegerler = new();
+    private string? _mesaj;
+
+    protected override async Task OnInitializedAsync() => await Yukle();
+
+    private async Task Yukle()
+    {
+        _makinalar = await Servis.MakinalarAsync(sadeceAktif: false);
+        _listeler = await Servis.ListelerAsync();
+    }
+
+    private string Yeni(string ad) => _yeniDegerler.TryGetValue(ad, out var v) ? v : "";
+
+    private async Task MakinaKaydet(Makina m)
+    {
+        await Servis.MakinaKaydetAsync(m);
+        await Oncelik.TumunuYenidenHesaplaAsync();
+        Servis.DegistiBildir();
+        _mesaj = $"{m.Kod} kaydedildi; YZ skorları güncellendi.";
+    }
+
+    private async Task Ekle(string ad)
+    {
+        var deger = Yeni(ad).Trim();
+        if (deger.Length == 0) return;
+        await Servis.ListeDegeriEkleAsync(ad, deger);
+        _yeniDegerler[ad] = "";
+        _listeler = await Servis.ListelerAsync();
+    }
+
+    private async Task Sil(string ad, string deger)
+    {
+        await Servis.ListeDegeriSilAsync(ad, deger);
+        _listeler = await Servis.ListelerAsync();
+    }
+}

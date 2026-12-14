@@ -1,0 +1,9 @@
+<Project>
+  <!-- BY Olumsuzluk Takip modülü: orijinal projenin ortak derleme ayarları (yalnızca src/Modules altını etkiler) -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+</Project>

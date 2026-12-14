@@ -1,0 +1,100 @@
+@* Uygulama ekleme / düzenleme formu (kod değişikliği gerekmeden yeni uygulama tanımlama). *@
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="_form">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="8">
+                    <MudTextField @bind-Value="Model.Name" For="@(() => Model.Name)" Label="Uygulama adı"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
+                                  RequiredError="Uygulama adı zorunlu." />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField @bind-Value="Model.SortOrder" For="@(() => Model.SortOrder)" Label="Sıra"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Max="9999" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="Model.Url" For="@(() => Model.Url)" Label="URL"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
+                                  RequiredError="URL zorunlu." HelperText="Örn. https://kalibrasyon.fabrika.local" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="Model.Description" For="@(() => Model.Description)" Label="Açıklama"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="string" @bind-Value="Model.Icon" Label="İkon" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Adornment="Adornment.Start"
+                               AdornmentIcon="@IconCatalog.Get(Model.Icon)" AnchorOrigin="Origin.BottomCenter">
+                        @foreach (var key in IconCatalog.Icons.Keys)
+                        {
+                            <MudSelectItem T="string" Value="@key">
+                                <div class="d-flex align-center gap-2">
+                                    <MudIcon Icon="@IconCatalog.Get(key)" Size="Size.Small" /> @key
+                                </div>
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="OpenMode" @bind-Value="Model.OpenMode" Label="Açılış şekli"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+                        @foreach (var m in Enum.GetValues<OpenMode>())
+                        {
+                            <MudSelectItem T="OpenMode" Value="@m">@DisplayText.Of(m)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12">
+                    <MudSelect T="IntegrationType" @bind-Value="Model.IntegrationType" Label="Entegrasyon tipi"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter">
+                        @foreach (var t in Enum.GetValues<IntegrationType>())
+                        {
+                            <MudSelectItem T="IntegrationType" Value="@t">@DisplayText.Of(t)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12">
+                    <MudSwitch T="bool" @bind-Value="Model.IsActive" Color="Color.Success"
+                               Label="@(Model.IsActive ? "Aktif" : "Pasif")" />
+                </MudItem>
+                @if (Model.IntegrationType == IntegrationType.CredentialInjection)
+                {
+                    <MudItem xs="12">
+                        <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text">
+                            Bu tipte her kullanıcının hedef sistemdeki kullanıcı adı/şifresi şifrelenerek saklanır
+                            (Kullanıcılar → Yetkiler ekranından veya kullanıcının "Hesap bilgilerim" sayfasından girilir).
+                        </MudAlert>
+                    </MudItem>
+                }
+                @if (Model.OpenMode == OpenMode.Embedded && Model.IntegrationType is IntegrationType.ExternalSso or IntegrationType.CredentialInjection)
+                {
+                    <MudItem xs="12">
+                        <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Text">
+                            Harici sistemlerin çoğu (X-Frame-Options / CSP nedeniyle) iframe içinde açılmaya izin vermez.
+                            Ekran boş kalırsa açılış şeklini "Yeni sekmede" yapın.
+                        </MudAlert>
+                    </MudItem>
+                }
+            </MudGrid>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public ApplicationEditModel Model { get; set; } = new();
+
+    private MudForm _form = default!;
+
+    private async Task SubmitAsync()
+    {
+        await _form.Validate();
+        if (!_form.IsValid) return;
+        MudDialog.Close(DialogResult.Ok(Model));
+    }
+}

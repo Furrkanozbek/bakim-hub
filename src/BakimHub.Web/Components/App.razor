@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <base href="/" />
+    <link rel="icon" type="image/png" href="img/favicon.png" />
+    @* Tema, stiller yüklenmeden uygulanır (giriş, /hk ve Hub aynı seçimi izler; seçim hub.js ile localStorage'da) *@
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('hub.tema') || 'sistem';
+                var k = t === 'koyu' || (t === 'sistem' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+                document.documentElement.setAttribute('data-hub-koyu', k ? '1' : '0');
+            } catch (e) { }
+        })();
+    </script>
+    <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+    <link href="css/app.css" rel="stylesheet" />
+    <link href="css/bytakip.css" rel="stylesheet" />
+    <link href="css/hava-kacak.css" rel="stylesheet" />
+    <link href="css/is-emri.css" rel="stylesheet" />
+    <HeadOutlet @rendermode="RenderModeForPage" />
+</head>
+
+<body>
+    <Routes @rendermode="RenderModeForPage" />
+    <script src="_framework/blazor.web.js"></script>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script src="js/hub.js"></script>
+</body>
+
+</html>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    // Giriş, hata ve QR hava kaçak formu (/hk) statik (SSR) çalışır; geri kalan her şey etkileşimli (Interactive Server).
+    // /hk telefonda SignalR bağlantısı gerektirmesin diye sade HTML + JS'tir.
+    private IComponentRenderMode? RenderModeForPage =>
+        HttpContext.Request.Path.StartsWithSegments("/Account") ||
+        HttpContext.Request.Path.StartsWithSegments("/Error") ||
+        HttpContext.Request.Path.StartsWithSegments("/hk")
+            ? null
+            : InteractiveServer;
+}

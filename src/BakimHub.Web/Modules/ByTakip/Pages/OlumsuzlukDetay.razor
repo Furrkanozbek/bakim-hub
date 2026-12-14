@@ -1,0 +1,703 @@
+@page "/by/olumsuzluk/yeni"
+@page "/by/olumsuzluk/{Id:int}"
+@inject OlumsuzlukServisi Servis
+@inject OncelikServisi Oncelik
+@inject NavigationManager Nav
+@inject FiixIsEmriKapatici FiixKapatici
+@using BakimHub.Web.Services.Fiix
+
+<PageTitle>@(Id is null ? "Yeni olumsuzluk" : $"#{Id}") · BY Olumsuzluk Takip</PageTitle>
+
+@if (_bulunamadi)
+{
+    <h1>Kayıt bulunamadı</h1>
+    <p><a href="by/olumsuzluklar">Listeye dön</a></p>
+}
+else if (_form is null)
+{
+    <p class="soluk"><span class="donme"></span> Yükleniyor…</p>
+}
+else
+{
+    <div class="sayfa-baslik">
+        <div>
+            <h1>@(Id is null ? "Yeni olumsuzluk" : $"#{Id} · {_form.Makina}")</h1>
+            <p>
+                @if (Id is not null)
+                {
+                    <span>@(_form.Kaynak.Metin() + (_form.KaynakNo is { } no ? $" #{no}" : "")) ·
+                        oluşturma @_form.OlusturmaZamani.ToString("dd.MM.yyyy HH:mm") ·
+                        güncelleme @_form.GuncellemeZamani.ToString("dd.MM.yyyy HH:mm")</span>
+                }
+                else
+                {
+                    <span>Kaydetmeden önce sağdaki YZ önerisini görebilirsiniz.</span>
+                }
+            </p>
+        </div>
+        <div class="araclar">
+            <a class="btn" href="by/olumsuzluklar">← Liste</a>
+            <button class="btn birincil" @onclick="Kaydet" disabled="@_kaydediliyor">
+                @if (_kaydediliyor) { <span class="donme"></span> } Kaydet
+            </button>
+        </div>
+    </div>
+
+    @if (_mesaj is not null)
+    {
+        <div class="mesaj @_mesajTuru">@_mesaj</div>
+    }
+
+    @if (_form.OpenWorkKapandiUyarisi && !_form.Kapali)
+    {
+        <div class="mesaj uyari">
+            Bu olumsuzluğa bağlı tüm OpenWork iş emirleri OpenWork'te kapanmış görünüyor.
+            <button class="btn kucuk basari" style="margin-left:10px" @onclick="KapanisiOnayla">Tamamlandı olarak işaretle</button>
+        </div>
+    }
+
+    @if (FiixPaneliGoster)
+    {
+        <div class="kart fiix-kapanis">
+            <h2>Bağlı Fiix iş emirleri</h2>
+            <p class="kucuk-yazi" style="margin-top:-6px">
+                Fiix'te hâlâ açık: <b>@string.Join(", ", AcikFiixWolar.Select(w => w.WoKodu))</b>.
+                @if (_ilkKapali)
+                {
+                    <span>Bu kayıt zaten kapalı; aşağıdaki işlemi <b>Fiix'e uygula</b> ile çalıştırabilirsiniz.</span>
+                }
+                else
+                {
+                    <span>Kaydettiğinizde seçtiğiniz işlem Fiix'e de uygulanır.</span>
+                }
+            </p>
+            <div class="secenekler">
+                <label><input type="radio" name="fiix-secim" checked="@(_fiixSecim == FiixKapanisSecimi.Kapat)"
+                              @onchange="() => _fiixSecim = FiixKapanisSecimi.Kapat" /> Fiix'te de kapat</label>
+                <label><input type="radio" name="fiix-secim" checked="@(_fiixSecim == FiixKapanisSecimi.SadeceNot)"
+                              @onchange="() => _fiixSecim = FiixKapanisSecimi.SadeceNot" /> Sadece tamamlama notu yaz</label>
+                <label><input type="radio" name="fiix-secim" checked="@(_fiixSecim == FiixKapanisSecimi.Dokunma)"
+                              @onchange="() => _fiixSecim = FiixKapanisSecimi.Dokunma" /> Fiix'e dokunma</label>
+            </div>
+            @if (_fiixSecim != FiixKapanisSecimi.Dokunma)
+            {
+                <div class="form-izgara" style="margin-top:10px">
+                    @if (_fiixSecim == FiixKapanisSecimi.Kapat)
+                    {
+                        <div class="alan">
+                            <label>Fiix kapanış durumu</label>
+                            <select @bind="_fiixDurumId">
+                                <option value="0">— seçin —</option>
+                                @foreach (var d in _fiixDurumlar)
+                                {
+                                    <option value="@d.Id">@d.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="alan">
+                            <label>Tamamlanma zamanı</label>
+                            <input type="datetime-local" @bind="_fiixZaman" />
+                        </div>
+                    }
+                    <div class="alan genis-4">
+                        <label>Fiix tamamlama notu (yapılan işlem)</label>
+                        <textarea rows="3" @bind="_fiixNot" placeholder="Ne yapıldı, hangi parça değişti, kök neden…"></textarea>
+                        <span class="kucuk-yazi">Notun altına "Bakım Hub · BY Olumsuzluk #@_form.Id · kullanıcı" imzası eklenir; Fiix'teki mevcut not silinmez.</span>
+                    </div>
+                    @if (_fiixSecim == FiixKapanisSecimi.Kapat)
+                    {
+                        <label class="kucuk-yazi" style="display:flex;gap:8px;align-items:center">
+                            <input type="checkbox" @bind="_fiixGorevler" style="width:auto" />
+                            Açık Fiix görevlerini de tamamlandı işaretle (Fiix görevler bitmeden kapatmaya izin vermiyorsa)
+                        </label>
+                    }
+                </div>
+            }
+            @if (_ilkKapali)
+            {
+                <div style="margin-top:10px">
+                    <button class="btn birincil kucuk" disabled="@(_fiixCalisiyor || _fiixSecim == FiixKapanisSecimi.Dokunma)" @onclick="FiixUygulaAsync">
+                        @if (_fiixCalisiyor) { <span class="donme"></span> } Fiix'e uygula
+                    </button>
+                </div>
+            }
+            @if (_fiixSonuclar is { Count: > 0 })
+            {
+                <ul class="kucuk-yazi" style="margin:10px 0 0;padding-left:18px">
+                    @foreach (var r in _fiixSonuclar)
+                    {
+                        <li style="color:@(r.Basarili ? "var(--p4)" : "var(--p1)")">WO @r.WoKodu: @r.Mesaj</li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+
+    @if (_olasiTekrar is not null && !_form.Kapali)
+    {
+        <div class="mesaj uyari">
+            <div>
+                <b>Olası tekrar:</b> Bu kayıt
+                <a href="@($"by/olumsuzluk/{_olasiTekrar.Id}")">#@_olasiTekrar.Id · @_olasiTekrar.IsAdi</a>
+                ile aynı arıza olabilir (metin benzerliği %@(((_form.OlasiTekrarSkoru ?? 0) * 100).ToString("0"))).
+            </div>
+            <div class="kucuk-yazi" style="margin-top:4px">@_olasiTekrar.Aciklama</div>
+            <div class="araclar" style="margin-top:8px">
+                <button class="btn kucuk basari" @onclick="OlasiTekrariBirlestir">Aynı arıza: bu kaydı #@_olasiTekrar.Id ile birleştir</button>
+                <button class="btn kucuk" @onclick="OlasiTekrariKapat">Farklı arıza: uyarıyı kaldır</button>
+            </div>
+        </div>
+    }
+
+    <div class="izgara izgara-detay">
+        <div>
+            <div class="kart">
+                <h2>Olumsuzluk bilgileri</h2>
+                <div class="form-izgara">
+                    <div class="alan">
+                        <label>Makina *</label>
+                        <select @bind="_form.Makina" @bind:after="Onizle">
+                            <option value="">Seçin…</option>
+                            @foreach (var m in _makinalar)
+                            {
+                                <option value="@m.Kod">@(m.Kod + (string.IsNullOrWhiteSpace(m.Ad) || m.Ad == m.Kod ? "" : $" – {m.Ad}"))</option>
+                            }
+                            @if (!string.IsNullOrEmpty(_form.Makina) && _makinalar.All(m => m.Kod != _form.Makina))
+                            {
+                                <option value="@_form.Makina">@_form.Makina</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="alan">
+                        <label>Tespit tarihi</label>
+                        <input type="date" @bind="_form.TespitTarihi" @bind:after="Onizle" />
+                    </div>
+                    <div class="alan">
+                        <label>Tip (disiplin)</label>
+                        <input type="text" list="liste-disiplin" @bind="_form.Disiplin" @bind:after="Onizle" />
+                    </div>
+                    <div class="alan">
+                        <label>Ekipman / Bölüm</label>
+                        <input type="text" list="liste-ekipman" @bind="_form.Ekipman" @bind:after="Onizle" />
+                    </div>
+
+                    <div class="alan genis-4">
+                        <label>İş adı *</label>
+                        <input type="text" @bind="_form.IsAdi" @bind:after="Onizle" />
+                    </div>
+                    <div class="alan genis-4">
+                        <label>Açıklama / tespit</label>
+                        <textarea rows="3" @bind="_form.Aciklama" @bind:after="Onizle"></textarea>
+                    </div>
+
+                    <div class="alan">
+                        <label>İş tipi</label>
+                        <input type="text" list="liste-istipi" @bind="_form.IsTipi" />
+                    </div>
+                    <div class="alan">
+                        <label>Öncelik (onaylı)</label>
+                        <select @bind="_form.Oncelik" @bind:after="OncelikDegisti">
+                            <option value="">— Belirlenmedi —</option>
+                            @foreach (var s in Enum.GetValues<OncelikSeviyesi>())
+                            {
+                                <option value="@s">@s.Metin()</option>
+                            }
+                        </select>
+                        <span class="kucuk-yazi">Kaynak: @_form.OncelikKaynagi.Metin()</span>
+                    </div>
+                    <div class="alan">
+                        <label>Durum</label>
+                        <select @bind="_form.Durum" @bind:after="DurumDegisti">
+                            @foreach (var d in Enum.GetValues<OlumsuzlukDurumu>())
+                            {
+                                <option value="@d">@d.Metin()</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="alan">
+                        <label>Duruş gerekir mi?</label>
+                        <input type="text" list="liste-durus" @bind="_form.DurusGereksinimi" />
+                    </div>
+
+                    <div class="alan genis-2">
+                        <label>Sorumlu (beyaz yaka)</label>
+                        <input type="text" list="liste-beyaz" @bind="_form.SorumluBeyazYaka" />
+                    </div>
+                    <div class="alan genis-2">
+                        <label>Sorumlu personel (mavi yaka)</label>
+                        <input type="text" list="liste-mavi" @bind="_form.SorumluMaviYaka" />
+                    </div>
+
+                    <div class="alan">
+                        <label>Kişi sayısı</label>
+                        <input type="number" min="0" step="1" @bind="_form.KisiSayisi" />
+                    </div>
+                    <div class="alan">
+                        <label>Tahmini süre (saat)</label>
+                        <input type="number" min="0" step="0.5" @bind="_form.TahminiSureSaat" />
+                    </div>
+                    <div class="alan">
+                        <label>Adam × saat</label>
+                        <input type="text" disabled value="@(_form.AdamSaat?.ToString("0.##") ?? "")" />
+                    </div>
+                    <div class="alan">
+                        <label>Yedek parça durumu</label>
+                        <input type="text" list="liste-yedek" @bind="_form.YedekParcaDurumu" @bind:after="Onizle" />
+                    </div>
+
+                    <div class="alan">
+                        <label>Termin</label>
+                        <input type="date" @bind="_form.Termin" @bind:after="Onizle" />
+                    </div>
+                    <div class="alan">
+                        <label>Tamamlanma tarihi</label>
+                        <input type="date" @bind="_form.TamamlanmaTarihi" />
+                    </div>
+                    <div class="alan genis-2">
+                        <label>Termin durumu</label>
+                        <input type="text" disabled value="@_form.TerminDurumu(DateTime.Today)" />
+                    </div>
+
+                    <div class="alan genis-4">
+                        <label>Not</label>
+                        <textarea rows="2" @bind="_form.Not" @bind:after="Onizle"></textarea>
+                    </div>
+                </div>
+            </div>
+
+            @if (_form.IsEmirleri.Count > 0)
+            {
+                <div class="kart">
+                    <h2>OpenWork bildirimleri (@_form.IsEmirleri.Count)</h2>
+                    @if (_form.IsEmirleri.Count > 1)
+                    {
+                        <p class="kucuk-yazi">Aynı arıza farklı kontrol turlarında / raporlarda tekrar bildirilmiş; hepsi bu kayıtta toplandı.
+                            Yanlış eşleşen bir bildirim varsa "Ayır" ile ayrı kayda çıkarabilirsiniz.</p>
+                    }
+                    <div class="tablo-kap">
+                        <table class="tablo">
+                            <thead>
+                                <tr><th>No</th><th>Rapor</th><th>Durum</th><th>Başlangıç</th><th>Kontrol maddesi / teknisyen notu</th><th>Kapanış</th><th></th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var w in _form.IsEmirleri.OrderBy(x => x.OlusturmaTarihi ?? DateTime.MaxValue).ThenBy(x => x.Id))
+                                {
+                                    <tr>
+                                        <td class="dar">
+                                            <b>@w.NoMetni</b>
+                                            @if (w.WoKodu is not null && w.UstWoKodu is { } u)
+                                            {
+                                                <div class="kucuk-yazi">üst: @u</div>
+                                            }
+                                            @if (w.Sicil is not null)
+                                            {
+                                                <div class="kucuk-yazi">sicil @w.Sicil</div>
+                                            }
+                                        </td>
+                                        <td class="dar kucuk-yazi">@w.RaporTuru</td>
+                                        <td class="dar">
+                                            @if (w.OpenWorkAcik)
+                                            {
+                                                <span class="rozet mavi">Açık</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="rozet gri" title="@(w.KapanmaTespitZamani?.ToString("dd.MM.yyyy HH:mm"))">Kapandı</span>
+                                            }
+                                        </td>
+                                        <td class="dar">@(w.OlusturmaTarihi?.ToString("dd.MM.yyyy HH:mm"))</td>
+                                        <td>
+                                            <div>@(w.KontrolSorusu ?? w.Aciklama)</div>
+                                            @if (w.KontrolSorusu is not null && w.TeknisyenNotu is not null)
+                                            {
+                                                <div><i>@w.TeknisyenNotu</i></div>
+                                            }
+                                            <div class="alt-metin">@w.Kategori @(w.Sonuc is null ? "" : $"· {w.Sonuc}")</div>
+                                        </td>
+                                        <td>
+                                            @if (w.ArizaBitisi is { } bitis)
+                                            {
+                                                <div class="dar">@bitis.ToString("dd.MM.yyyy HH:mm")</div>
+                                            }
+                                            @if (w.Bakimci is not null)
+                                            {
+                                                <div class="kucuk-yazi">@w.Bakimci</div>
+                                            }
+                                            @if (w.TamamlamaNotu is not null)
+                                            {
+                                                <div class="kucuk-yazi">@w.TamamlamaNotu</div>
+                                            }
+                                        </td>
+                                        <td class="dar">
+                                            @if (_form.IsEmirleri.Count > 1 || _form.Kaynak != KayitKaynagi.OpenWork)
+                                            {
+                                                <button class="btn kucuk" title="Bu bildirimi ayrı bir olumsuzluk kaydına çıkar" @onclick="@(() => Ayir(w.Id))">Ayır</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    @if (_adaylar.Count > 0 && !_form.Kapali)
+                    {
+                        <div style="margin-top:14px">
+                            <h3>Başka bir kayıtla birleştir</h3>
+                            <p class="kucuk-yazi">Bu bulgu, listede elle yazılmış bir olumsuzlukla aynıysa iş emirlerini o kayda taşıyın. Bu kayıt "İptal (birleştirildi)" olur.</p>
+                            <div class="filtreler">
+                                <select @bind="_birlestirHedef" style="min-width:420px">
+                                    <option value="0">Hedef kayıt seçin…</option>
+                                    @foreach (var a in _adaylar)
+                                    {
+                                        <option value="@a.Id">#@a.Id · @a.Ekipman · @a.IsAdi</option>
+                                    }
+                                </select>
+                                @if (_birlestirOnay)
+                                {
+                                    <button class="btn tehlike" @onclick="Birlestir">Evet, birleştir</button>
+                                    <button class="btn" @onclick="@(() => _birlestirOnay = false)">Vazgeç</button>
+                                }
+                                else
+                                {
+                                    <button class="btn" disabled="@(_birlestirHedef == 0)" @onclick="@(() => _birlestirOnay = true)">Birleştir…</button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="kart yz-panel">
+            <h2>YZ öncelik önerisi</h2>
+            @if (_onizleme is { } oneri)
+            {
+                <div class="yz-ust">
+                    <div class="yz-buyuk-skor">@oneri.Skor.ToString("0")</div>
+                    <div>
+                        <OncelikRozeti Seviye="oneri.Seviye" Kisa="false" />
+                        @if (oneri.IsgRiski)
+                        {
+                            <span class="isg" style="margin-left:6px">İSG</span>
+                        }
+                        <div class="kucuk-yazi" style="margin-top:4px">0–100 öncelik skoru</div>
+                    </div>
+                </div>
+
+                @if (oneri.Olasiliklar is { Count: > 0 } p)
+                {
+                    <h3>Model olasılıkları</h3>
+                    @foreach (var sev in Enum.GetValues<OncelikSeviyesi>())
+                    {
+                        var deger = p.TryGetValue(sev, out var v) ? v : 0;
+                        <div class="olasilik">
+                            <span>@sev.KisaMetin()</span>
+                            <div class="skor-cubuk"><div class="skor-dolu oncelik-zemin-@((int)sev)" style="width:@((deger * 100).ToString("0", CultureInfo.InvariantCulture))%"></div></div>
+                            <span class="sayi">%@((deger * 100).ToString("0"))</span>
+                        </div>
+                    }
+                }
+
+                <h3 style="margin-top:12px">Gerekçe</h3>
+                <ul class="gerekceler">
+                    @foreach (var g in oneri.Gerekceler)
+                    {
+                        <li>@g</li>
+                    }
+                </ul>
+
+                <div class="araclar" style="margin-top:14px">
+                    @if (_form.Oncelik != oneri.Seviye)
+                    {
+                        <button class="btn basari" @onclick="OneriyiKabulEt">✓ Öneriyi kabul et (@oneri.Seviye.KisaMetin())</button>
+                    }
+                    else
+                    {
+                        <span class="kucuk-yazi">Onaylı öncelik YZ önerisiyle aynı.</span>
+                    }
+                </div>
+                <p class="kucuk-yazi" style="margin-top:12px">
+                    Onayladığınız ya da değiştirdiğiniz her öncelik, modelin bir sonraki eğitiminde öğrenme verisi olarak kullanılır.
+                </p>
+            }
+        </div>
+    </div>
+
+    <datalist id="liste-disiplin">@foreach (var d in Liste(ListeAdlari.Disiplin)) {<option value="@d"></option>}</datalist>
+    <datalist id="liste-ekipman">@foreach (var d in Liste(ListeAdlari.Ekipman)) {<option value="@d"></option>}</datalist>
+    <datalist id="liste-istipi">@foreach (var d in Liste(ListeAdlari.IsTipi)) {<option value="@d"></option>}</datalist>
+    <datalist id="liste-beyaz">@foreach (var d in Liste(ListeAdlari.BeyazYaka)) {<option value="@d"></option>}</datalist>
+    <datalist id="liste-mavi">@foreach (var d in Liste(ListeAdlari.MaviYaka)) {<option value="@d"></option>}</datalist>
+    <datalist id="liste-yedek">@foreach (var d in Liste(ListeAdlari.YedekParca)) {<option value="@d"></option>}</datalist>
+    <datalist id="liste-durus">@foreach (var d in Liste(ListeAdlari.Durus)) {<option value="@d"></option>}</datalist>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private Olumsuzluk? _form;
+    private OncelikSonucu? _onizleme;
+    private List<Makina> _makinalar = new();
+    private Dictionary<string, List<string>> _listeler = new();
+    private List<Olumsuzluk> _adaylar = new();
+    private bool _bulunamadi;
+    private bool _kaydediliyor;
+    private string? _mesaj;
+    private string _mesajTuru = "bilgi";
+    private int _birlestirHedef;
+    private bool _birlestirOnay;
+    private Olumsuzluk? _olasiTekrar;
+
+    // ---- Fiix kapanış entegrasyonu (Bakım Hub) ----
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    private bool _ilkKapali;
+    private bool _fiixHazir;
+    private List<FiixStatus> _fiixDurumlar = new();
+    private FiixKapanisSecimi _fiixSecim = FiixKapanisSecimi.Kapat;
+    private long _fiixDurumId;
+    private DateTime _fiixZaman = DateTime.Now;
+    private string? _fiixNot;
+    private bool _fiixGorevler;
+    private bool _fiixCalisiyor;
+    private List<FiixKapatmaSonucu>? _fiixSonuclar;
+
+    private List<IsEmri> AcikFiixWolar => _form?.IsEmirleri.Where(w => w.WoKodu is not null && w.OpenWorkAcik).ToList() ?? new();
+    private bool FiixPaneliGoster => _form is { Id: > 0, Kapali: true } && _fiixHazir && AcikFiixWolar.Count > 0;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _mesaj = null;
+        _bulunamadi = false;
+        _birlestirHedef = 0;
+        _birlestirOnay = false;
+        _makinalar = await Servis.MakinalarAsync();
+        _listeler = await Servis.ListelerAsync();
+
+        if (Id is null)
+        {
+            _form = new Olumsuzluk { TespitTarihi = DateTime.Today, Durum = OlumsuzlukDurumu.Acik, Kaynak = KayitKaynagi.Manuel };
+            _adaylar = new();
+        }
+        else
+        {
+            _form = await Servis.GetirAsync(Id.Value);
+            if (_form is null)
+            {
+                _bulunamadi = true;
+                return;
+            }
+            _adaylar = await Servis.BirlestirmeAdaylariAsync(_form.Id, _form.Makina);
+        }
+        await OlasiTekrarYukle();
+        await Onizle();
+        await FiixHazirla();
+    }
+
+    private async Task FiixHazirla()
+    {
+        _fiixSonuclar = null;
+        _ilkKapali = _form?.Kapali ?? false;
+        try { _fiixHazir = await FiixKapatici.HazirMiAsync(); } catch { _fiixHazir = false; }
+        // Zaten kapalı kayıtta Fiix'e kendiliğinden bir şey yazılmasın; kullanıcı "Fiix'e uygula" ile seçer.
+        if (_form is not null) await FiixVarsayilanlari(_form.Durum == OlumsuzlukDurumu.Iptal);
+    }
+
+    private async Task DurumDegisti()
+    {
+        if (_form is null) return;
+        if (_form.Durum == OlumsuzlukDurumu.Tamamlandi && _form.TamamlanmaTarihi is null)
+            _form.TamamlanmaTarihi = DateTime.Today;
+        await FiixVarsayilanlari(_form.Durum == OlumsuzlukDurumu.Iptal);
+        await Onizle();
+    }
+
+    private async Task FiixVarsayilanlari(bool iptal)
+    {
+        if (!_fiixHazir || _form is null || !_form.Kapali || AcikFiixWolar.Count == 0) return;
+        _fiixSecim = iptal ? FiixKapanisSecimi.Dokunma : FiixKapanisSecimi.Kapat;
+        _fiixNot ??= _form.Not;
+        _fiixZaman = _form.TamamlanmaTarihi is { } t && t.Date != DateTime.Today ? t.Date.AddHours(12) : DateTime.Now;
+        try
+        {
+            if (_fiixDurumlar.Count == 0) _fiixDurumlar = await FiixKapatici.DurumlarAsync();
+            _fiixDurumId = FiixIsEmriKapatici.VarsayilanDurum(_fiixDurumlar, iptal) ?? 0;
+        }
+        catch (Exception ex)
+        {
+            Mesaj("Fiix durumları okunamadı: " + ex.Message, "uyari");
+        }
+    }
+
+    private async Task<List<FiixKapatmaSonucu>> FiixCalistirAsync(int olumsuzlukId)
+    {
+        var user = (await AuthState).User;
+        var istek = new FiixKapatmaIstegi(
+            olumsuzlukId, _fiixSecim, _fiixDurumId == 0 ? null : _fiixDurumId, _fiixNot, _fiixGorevler, _fiixZaman,
+            user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "",
+            user.Identity?.Name ?? "",
+            BakimHub.Web.Services.ClaimsExtensions.GetDisplayName(user));
+        return await FiixKapatici.UygulaAsync(istek);
+    }
+
+    private static string FiixOzet(List<FiixKapatmaSonucu> r)
+    {
+        var ok = r.Count(x => x.Basarili);
+        var hata = r.Where(x => !x.Basarili).Select(x => $"WO {x.WoKodu}: {x.Mesaj}").ToList();
+        return $"Fiix: {ok}/{r.Count} iş emri güncellendi." + (hata.Count > 0 ? " Hatalar → " + string.Join(" · ", hata) : "");
+    }
+
+    private async Task FiixUygulaAsync()
+    {
+        if (_form is null) return;
+        if (_fiixSecim == FiixKapanisSecimi.Kapat && _fiixDurumId == 0)
+        {
+            Mesaj("Fiix kapanış durumunu seçin.", "hata");
+            return;
+        }
+        _fiixCalisiyor = true;
+        try
+        {
+            _fiixSonuclar = await FiixCalistirAsync(_form.Id);
+            _form = await Servis.GetirAsync(_form.Id);
+            Mesaj(FiixOzet(_fiixSonuclar), _fiixSonuclar.All(x => x.Basarili) ? "basari" : "uyari");
+        }
+        catch (Exception ex)
+        {
+            Mesaj("Fiix'e uygulanamadı: " + ex.Message, "hata");
+        }
+        finally { _fiixCalisiyor = false; }
+    }
+
+    private IEnumerable<string> Liste(string ad) => _listeler.TryGetValue(ad, out var l) ? l : Enumerable.Empty<string>();
+
+    private async Task Onizle()
+    {
+        if (_form is null) return;
+        _onizleme = await Oncelik.HesaplaAsync(_form);
+    }
+
+    private void OncelikDegisti()
+    {
+        if (_form is null) return;
+        _form.OncelikKaynagi = _form.Oncelik is null ? OncelikKaynagi.Yok : OncelikKaynagi.Kullanici;
+    }
+
+    private async Task OneriyiKabulEt()
+    {
+        if (_form is null || _onizleme is null) return;
+        _form.Oncelik = _onizleme.Seviye;
+        _form.OncelikKaynagi = OncelikKaynagi.YzOnerisiKabul;
+        await Kaydet();
+    }
+
+    private async Task Kaydet()
+    {
+        if (_form is null) return;
+        if (string.IsNullOrWhiteSpace(_form.Makina) || string.IsNullOrWhiteSpace(_form.IsAdi))
+        {
+            Mesaj("Makina ve iş adı zorunludur.", "hata");
+            return;
+        }
+
+        // Fiix: kayıt bu kaydetmede kapanıyorsa ve bağlı açık iş emri varsa seçilen işlemi uygula
+        var fiixUygula = FiixPaneliGoster && !_ilkKapali && _fiixSecim != FiixKapanisSecimi.Dokunma;
+        if (fiixUygula && _fiixSecim == FiixKapanisSecimi.Kapat && _fiixDurumId == 0)
+        {
+            Mesaj("Fiix kapanış durumunu seçin ya da \"Fiix'e dokunma\"yı işaretleyin.", "hata");
+            return;
+        }
+
+        _kaydediliyor = true;
+        try
+        {
+            var yeniMi = Id is null;
+            var id = await Servis.KaydetAsync(_form);
+            if (yeniMi)
+            {
+                Nav.NavigateTo($"by/olumsuzluk/{id}");
+                return;
+            }
+            string? fiixMesaj = null;
+            var fiixTumuBasarili = true;
+            if (fiixUygula)
+            {
+                try
+                {
+                    _fiixSonuclar = await FiixCalistirAsync(id);
+                    fiixMesaj = FiixOzet(_fiixSonuclar);
+                    fiixTumuBasarili = _fiixSonuclar.All(x => x.Basarili);
+                }
+                catch (Exception ex)
+                {
+                    fiixMesaj = "Fiix'e uygulanamadı: " + ex.Message;
+                    fiixTumuBasarili = false;
+                }
+            }
+            _form = await Servis.GetirAsync(id);
+            _ilkKapali = _form?.Kapali ?? false;
+            await Onizle();
+            Mesaj(fiixMesaj is null ? "Kaydedildi." : "Kaydedildi. " + fiixMesaj, fiixTumuBasarili ? "basari" : "uyari");
+        }
+        catch (Exception ex)
+        {
+            Mesaj("Kaydedilemedi: " + ex.Message, "hata");
+        }
+        finally
+        {
+            _kaydediliyor = false;
+        }
+    }
+
+    private async Task KapanisiOnayla()
+    {
+        if (_form is null) return;
+        await Servis.OpenWorkKapanisiniOnaylaAsync(_form.Id);
+        _form = await Servis.GetirAsync(_form.Id);
+        Mesaj("Olumsuzluk tamamlandı olarak işaretlendi.", "basari");
+    }
+
+    private async Task Birlestir()
+    {
+        if (_form is null || _birlestirHedef == 0) return;
+        var hedef = _birlestirHedef;
+        await Servis.BirlestirAsync(_form.Id, hedef);
+        Nav.NavigateTo($"by/olumsuzluk/{hedef}");
+    }
+
+    private async Task OlasiTekrarYukle()
+    {
+        _olasiTekrar = _form?.OlasiTekrarId is { } tid ? await Servis.GetirAsync(tid) : null;
+        if (_olasiTekrar is not null && _olasiTekrar.Kapali) _olasiTekrar = null;
+    }
+
+    private async Task OlasiTekrariBirlestir()
+    {
+        if (_form is null || _olasiTekrar is null) return;
+        var hedef = _olasiTekrar.Id;
+        await Servis.BirlestirAsync(_form.Id, hedef);
+        Nav.NavigateTo($"by/olumsuzluk/{hedef}");
+    }
+
+    private async Task OlasiTekrariKapat()
+    {
+        if (_form is null) return;
+        await Servis.OlasiTekrarKapatAsync(_form.Id);
+        _form.OlasiTekrarId = null;
+        _form.OlasiTekrarSkoru = null;
+        _olasiTekrar = null;
+        Mesaj("Uyarı kaldırıldı; iki kayıt ayrı arıza olarak kalacak.", "basari");
+    }
+
+    private async Task Ayir(int isEmriId)
+    {
+        var yeniId = await Servis.IsEmriniAyirAsync(isEmriId);
+        Nav.NavigateTo($"by/olumsuzluk/{yeniId}");
+    }
+
+    private void Mesaj(string metin, string tur)
+    {
+        _mesaj = metin;
+        _mesajTuru = tur;
+    }
+}

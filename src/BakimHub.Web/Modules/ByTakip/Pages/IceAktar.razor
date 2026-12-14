@@ -1,0 +1,218 @@
+@page "/by/ice-aktar"
+@implements IDisposable
+@inject IceAktarmaServisi IceAktarma
+@inject KlasorIzleyici Izleyici
+@inject OlumsuzlukServisi Servis
+
+<PageTitle>İçe aktar · BY Olumsuzluk Takip</PageTitle>
+
+<div class="sayfa-baslik">
+    <div>
+        <h1>İçe aktar</h1>
+        <p>OpenWork raporlarını ve mevcut Bakım Takip Excel'ini sisteme aktarın.</p>
+    </div>
+</div>
+
+@foreach (var s in _sonuclar)
+{
+    <div class="mesaj @(s.Basarili ? "basari" : "hata")">
+        <b>@s.DosyaAdi</b>: @(s.Basarili ? s.Ozet : s.Hata)
+    </div>
+}
+
+<div class="izgara izgara-2">
+    <div class="kart">
+        <h2>1 · OpenWork raporları</h2>
+        <p class="kucuk-yazi">
+            İki rapor türü de kabul edilir, tür dosyanın içeriğinden anlaşılır:
+            <b>Open Work Order Details with Tasks</b> (açık iş emirleri) ve <b>Banbury Düzeltici Bakım Raporu</b>
+            (arıza başlangıç/bitiş, bakımcı, tamamlama notu). Bir dosyayı ya da tarih aralığı kesişen raporları tekrar yüklemek
+            aynı arızayı ikinci kez eklemez: arıza WO numarası ya da makina + kontrol iş emri + kontrol maddesinden tanınır.
+            Aynı makinada aynı kontrol maddesi tekrar gelirse mevcut kayda eklenir; Excel'e elle yazılmış benzer bir kayıt varsa
+            ona bağlanır ya da "olası tekrar" olarak işaretlenir.
+        </p>
+        <div class="yukleme-alani">
+            <InputFile OnChange="OpenWorkSecildi" multiple accept=".xls,.xlsx" disabled="@_calisiyor" />
+        </div>
+    </div>
+
+    <div class="kart">
+        <h2>2 · Bakım Takip Excel'i (geçmiş kayıtlar)</h2>
+        <p class="kucuk-yazi">
+            <b>BY - BAKIM TAKİP LİSTESİ.xlsx</b>: "Bakım" ve "İmalat" sayfalarındaki kayıtlar ile "Listeler" sayfası aktarılır.
+            Bu dosyadaki öncelikler YZ modelinin ilk eğitim verisidir. Aynı dosya tekrar yüklenirse yalnızca yeni satırlar eklenir.
+            Excel satırı, OpenWork'ten otomatik açılmış bir kayıtla aynı arızaysa ikisi birleştirilir (Excel kaydı kalır).
+        </p>
+        <label style="display:flex; gap:8px; align-items:center; margin-bottom:10px">
+            <input type="checkbox" @bind="_mevcutlariGuncelle" />
+            Mevcut kayıtları Excel'deki değerlerle güncelle (sistemde yapılan değişikliklerin üzerine yazar)
+        </label>
+        <div class="yukleme-alani">
+            <InputFile OnChange="BakimTakipSecildi" accept=".xlsx,.xls" disabled="@_calisiyor" />
+        </div>
+    </div>
+</div>
+
+@if (_calisiyor)
+{
+    <p style="margin-top:12px"><span class="donme"></span> İşleniyor… (model eğitimi birkaç saniye sürebilir)</p>
+}
+
+<div class="kart" style="margin-top:16px">
+    <h2>Otomatik klasör izleme</h2>
+    <div class="izgara izgara-2">
+        <div>
+            <p>İzlenen klasör: <span class="kod">@(Izleyici.Klasor ?? "—")</span>
+                @if (Izleyici.KlasorVar)
+                {
+                    <span class="rozet oncelik-4">bulundu</span>
+                }
+                else
+                {
+                    <span class="rozet oncelik-1">bulunamadı</span>
+                }
+            </p>
+            <p class="kucuk-yazi">Taranan dosyalar: <span class="kod">@Izleyici.Desen</span> (rapor olmayanlar atlanır) · Durum: @(Izleyici.Aktif ? "açık" : "kapalı")
+                · Klasör ve desen <span class="kod">appsettings.json → BYTakip</span> bölümünden değiştirilebilir.</p>
+        </div>
+        <div>
+            <p>@(Izleyici.SonMesaj ?? "Henüz tarama yapılmadı.")</p>
+            @if (Izleyici.SonTarama is { } t)
+            {
+                <p class="kucuk-yazi">Son tarama: @t.ToString("dd.MM.yyyy HH:mm:ss")</p>
+            }
+            <button class="btn" @onclick="SimdiTara" disabled="@_calisiyor">↻ Klasörü şimdi tara</button>
+        </div>
+    </div>
+</div>
+
+<div class="kart">
+    <h2>İçe aktarma geçmişi</h2>
+    @if (_gecmis.Count == 0)
+    {
+        <p class="soluk">Henüz içe aktarma yapılmadı.</p>
+    }
+    else
+    {
+        <div class="tablo-kap">
+            <table class="tablo">
+                <thead><tr><th>Zaman</th><th>Tür</th><th>Dosya</th><th>Rapor zamanı</th><th>Sonuç</th></tr></thead>
+                <tbody>
+                    @foreach (var k in _gecmis)
+                    {
+                        <tr>
+                            <td class="dar">@k.Zaman.ToString("dd.MM.yyyy HH:mm")</td>
+                            <td class="dar"><span class="rozet gri">@k.Tur</span></td>
+                            <td>@k.DosyaAdi</td>
+                            <td class="dar">@(k.RaporZamani?.ToString("dd.MM.yyyy HH:mm"))</td>
+                            <td>
+                                @if (k.Basarili)
+                                {
+                                    <span>@k.Ozet</span>
+                                }
+                                else
+                                {
+                                    <span style="color:var(--p1)">HATA: @k.Hata</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private const long MaksimumBoyut = 50L * 1024 * 1024;
+    private readonly List<IceAktarmaSonucu> _sonuclar = new();
+    private List<IceAktarmaKaydi> _gecmis = new();
+    private bool _calisiyor;
+    private bool _mevcutlariGuncelle;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Izleyici.Degisti += Yenile;
+        _gecmis = await Servis.SonIceAktarmalarAsync();
+    }
+
+    private async Task OpenWorkSecildi(InputFileChangeEventArgs e)
+    {
+        _calisiyor = true;
+        _sonuclar.Clear();
+        try
+        {
+            foreach (var dosya in e.GetMultipleFiles(20))
+            {
+                var icerik = await OkuAsync(dosya);
+                _sonuclar.Add(await IceAktarma.RaporIceAktarAsync(icerik, dosya.Name));
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            _sonuclar.Add(new IceAktarmaSonucu(false, "Yükleme", "", ex.Message));
+        }
+        finally
+        {
+            _calisiyor = false;
+            _gecmis = await Servis.SonIceAktarmalarAsync();
+            Servis.DegistiBildir();
+        }
+    }
+
+    private async Task BakimTakipSecildi(InputFileChangeEventArgs e)
+    {
+        _calisiyor = true;
+        _sonuclar.Clear();
+        try
+        {
+            var icerik = await OkuAsync(e.File);
+            _sonuclar.Add(await IceAktarma.BakimTakipIceAktarAsync(icerik, e.File.Name, _mevcutlariGuncelle));
+        }
+        catch (Exception ex)
+        {
+            _sonuclar.Add(new IceAktarmaSonucu(false, e.File.Name, "", ex.Message));
+        }
+        finally
+        {
+            _calisiyor = false;
+            _gecmis = await Servis.SonIceAktarmalarAsync();
+            Servis.DegistiBildir();
+        }
+    }
+
+    private static async Task<byte[]> OkuAsync(IBrowserFile dosya)
+    {
+        await using var akis = dosya.OpenReadStream(MaksimumBoyut);
+        using var ms = new MemoryStream();
+        await akis.CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    private async Task SimdiTara()
+    {
+        _calisiyor = true;
+        _sonuclar.Clear();
+        try
+        {
+            _sonuclar.AddRange(await Izleyici.TaraAsync());
+            if (_sonuclar.Count == 0)
+                _sonuclar.Add(new IceAktarmaSonucu(true, "Klasör", Izleyici.SonMesaj ?? "Yeni dosya yok."));
+        }
+        finally
+        {
+            _calisiyor = false;
+            _gecmis = await Servis.SonIceAktarmalarAsync();
+            Servis.DegistiBildir();
+        }
+    }
+
+    private void Yenile() => _ = InvokeAsync(async () =>
+    {
+        _gecmis = await Servis.SonIceAktarmalarAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Izleyici.Degisti -= Yenile;
+}

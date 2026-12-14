@@ -1,0 +1,310 @@
+@page "/by/fiix"
+@implements IDisposable
+@inject FiixBySenkronServisi Senkron
+@inject BakimListesiServisi BakimListesi
+@inject ByYanlisTipServisi YanlisTip
+
+<PageTitle>Fiix senkron · BY Olumsuzluk Takip</PageTitle>
+
+<div class="sayfa-baslik">
+    <div>
+        <h1>Fiix senkron</h1>
+        <p>Banbury iş emirleri mail ve Excel yerine doğrudan Fiix API'den alınır; eşleştirme, tekrar tespiti ve öncelik kuralları aynıdır.</p>
+    </div>
+    <div class="araclar">
+        <button class="btn" disabled="@_mesgul" @onclick="OnizleAsync">👁 Önizle</button>
+        <button class="btn birincil" disabled="@_mesgul" @onclick="() => CalistirAsync(false)">⟳ Şimdi senkronla</button>
+        <button class="btn" disabled="@_mesgul" title="Son senkrondan bağımsız olarak tüm iş emirlerini yeniden tarar"
+                @onclick="() => CalistirAsync(true)">Tam tarama</button>
+    </div>
+</div>
+
+@if (_mesaj is not null)
+{
+    <div class="mesaj @(_mesajBasarili ? "basari" : "hata")">@_mesaj</div>
+}
+
+<div class="izgara izgara-2">
+    <div class="kart">
+        <h2>Otomatik senkron</h2>
+        <div class="alan" style="flex-direction:row;align-items:center;gap:10px;margin-bottom:10px">
+            <input type="checkbox" id="aktif" checked="@_aktif" @onchange="e => _aktif = (bool)(e.Value ?? false)" style="width:auto" />
+            <label for="aktif" style="font-size:14px;color:inherit">Fiix'ten otomatik çek</label>
+        </div>
+        <div class="alan" style="max-width:220px">
+            <label>Aralık (dakika)</label>
+            <input type="number" min="2" max="120" @bind="_aralik" />
+        </div>
+        <div class="alan" style="margin-top:10px">
+            <label>Alınacak bakım tipleri</label>
+            <input type="text" @bind="_tipler" placeholder="74BC50" />
+            <span class="kucuk-yazi">Fiix bakım tipinin renk kodu, adı ya da id'si; birden fazlaysa virgülle. Varsayılan: Düzeltici Bakım (#74BC50).</span>
+        </div>
+        <div style="margin-top:12px">
+            <button class="btn birincil kucuk" @onclick="AyarKaydetAsync">Kaydet</button>
+        </div>
+        <p class="kucuk-yazi" style="margin-top:12px">
+            İlk kullanımda önce <b>Önizle</b> ile gelecek kayıtları kontrol edin, sonra <b>Şimdi senkronla</b> ile elle içe aktarın.
+            Sonuç doğruysa otomatik senkronu açın. Eski BY Takip uygulaması (localhost:5080) aynı anda çalışmamalı.
+        </p>
+    </div>
+    <div class="kart">
+        <h2>Durum</h2>
+        <table class="tablo">
+            <tbody>
+                <tr><td class="soluk dar">Otomatik</td><td>@(Senkron.Ayar.Aktif ? $"Açık · {Senkron.Ayar.AralikDakika} dk'da bir" : "Kapalı")</td></tr>
+                <tr><td class="soluk dar">Son çalışma</td><td>@(Senkron.SonCalisma?.ToString("dd.MM.yyyy HH:mm:ss") ?? "—")</td></tr>
+                <tr><td class="soluk dar">Son sonuç</td><td>@(Senkron.SonMesaj ?? "—")</td></tr>
+                <tr><td class="soluk dar">Sonraki tarama</td><td>@(Senkron.Ayar.SonSenkronBaslangici is { } t ? $"{t.AddMinutes(-10):dd.MM.yyyy HH:mm} sonrası değişenler" : "İlk senkron: tüm iş emirleri")</td></tr>
+                <tr><td class="soluk dar">Excel'e ekleme</td><td>@(BakimListesi.OtomatikAcik ? "Açık (kesin yeni olanlar)" : "Kapalı") @(BakimListesi.OtomatikSonMesaj is { } m ? $"· {m}" : "")</td></tr>
+            </tbody>
+        </table>
+        @if (Senkron.Calisiyor)
+        {
+            <p class="kucuk-yazi"><span class="donme"></span> Senkron çalışıyor…</p>
+        }
+    </div>
+</div>
+
+@if (_onizleme is not null)
+{
+    <div class="kart">
+        <h2>Önizleme: BY Takip'e gidecek Banbury iş emirleri</h2>
+        <p class="kucuk-yazi">
+            Fiix'ten @_onizleme.FiixtenOkunan iş emri okundu · Banbury: @_onizleme.Satirlar.Count
+            (@_onizleme.Satirlar.Count(s => !s.BYdeVar) yeni, @_onizleme.Satirlar.Count(s => s.BYdeVar) mevcut güncellenecek)
+            · Banbury dışı: @_onizleme.BanburyDisi · BY'nin bilmediği geçmiş kapalılar (alınmaz): @_onizleme.GecmisKapaliAtlanan
+            · görev: @_onizleme.GorevSayisi
+        </p>
+        <p class="kucuk-yazi">Alınan bakım tipleri: <b>@(_onizleme.AlinanBakimTipleri.Count == 0 ? "tümü (filtre yok)" : string.Join(", ", _onizleme.AlinanBakimTipleri))</b></p>
+        @foreach (var u in _onizleme.Uyarilar)
+        {
+            <div class="mesaj uyari">@u</div>
+        }
+        @if (_onizleme.DesteklenmeyenAlanlar.Count > 0)
+        {
+            <div class="mesaj bilgi">Bu Fiix'te okunamayan alanlar (atlandı): @string.Join(", ", _onizleme.DesteklenmeyenAlanlar)</div>
+        }
+        <div class="tablo-kap">
+            <table class="tablo">
+                <thead>
+                    <tr><th>WO</th><th>Makina</th><th>Durum</th><th>BY'de</th><th>Tip</th><th>Öncelik</th><th>Oluşturma</th><th>Açıklama</th><th class="sayi">Görev</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in _onizleme.Satirlar)
+                    {
+                        <tr class="@(s.Kapali ? "kapali" : "")">
+                            <td class="dar">@s.WoKodu</td>
+                            <td class="dar">@s.Makina</td>
+                            <td class="dar"><span class="rozet @(s.Kapali ? "gri" : "mavi")">@(s.Durum ?? "?")</span></td>
+                            <td class="dar">@(s.BYdeVar ? "Mevcut" : "Yeni")</td>
+                            <td class="dar">@s.Tip</td>
+                            <td class="dar">@s.Oncelik</td>
+                            <td class="dar">@(s.Olusturma?.ToString("dd.MM.yyyy HH:mm"))</td>
+                            <td><div class="alt-metin" style="margin:0">@Kisalt(s.Aciklama)</div></td>
+                            <td class="sayi">@s.GorevSayisi</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<div class="kart">
+    <h2>Yanlış tipte içeri alınmış kayıtlar</h2>
+    <p class="kucuk-yazi">
+        Fiix'ten gelmiş ama bağlı iş emirlerinin hiçbiri yukarıdaki bakım tiplerinden olmayan olumsuzlukları listeler.
+        Bu bölüm yalnızca kontrol eder, hiçbir kaydı değiştirmez.
+    </p>
+    <button class="btn" disabled="@_mesgul" @onclick="YanlisTipKontrolAsync">Kontrol et</button>
+    @if (_yanlisTip is not null)
+    {
+        var excelde = _yanlisTip.Where(k => k.ExcelNo is not null).ToList();
+        <p style="margin-top:10px">
+            <b>@_yanlisTip.Count</b> kayıt bulundu (kabul edilen tipler: @string.Join(", ", _kabulTipler)) ·
+            Bakım Takip Excel'inde: <b>@excelde.Count</b>
+            @if (excelde.Count > 0)
+            {
+                <span> (No: @string.Join(", ", excelde.Select(k => k.ExcelNo)))</span>
+            }
+        </p>
+        @if (_yanlisTip.Count > 0)
+        {
+            <div class="tablo-kap">
+                <table class="tablo">
+                    <thead><tr><th class="dar"><input type="checkbox" style="width:auto" checked="@(_secili.Count == _yanlisTip.Count)" @onchange="TumunuSec" /></th><th>#</th><th>Makina</th><th>İş adı</th><th>Tip</th><th>WO</th><th>Excel No</th><th>Durum</th><th>Açılış</th></tr></thead>
+                    <tbody>
+                        @foreach (var k in _yanlisTip)
+                        {
+                            <tr>
+                                <td class="dar"><input type="checkbox" style="width:auto" checked="@_secili.Contains(k.OlumsuzlukId)" @onchange="e => Sec(k.OlumsuzlukId, e)" /></td>
+                                <td class="dar"><a href="@($"by/olumsuzluk/{k.OlumsuzlukId}")">@k.OlumsuzlukId</a></td>
+                                <td class="dar">@k.Makina</td>
+                                <td>@k.IsAdi</td>
+                                <td class="dar">@k.Tipler</td>
+                                <td class="dar">@k.WoKodlari</td>
+                                <td class="dar">@(k.ExcelNo?.ToString() ?? "—")</td>
+                                <td class="dar">@k.Durum</td>
+                                <td class="dar">@k.Olusturma.ToString("dd.MM.yyyy HH:mm")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            var seciliExcel = _yanlisTip.Where(k => k.ExcelNo is not null && _secili.Contains(k.OlumsuzlukId)).Select(k => k.ExcelNo).ToList();
+            <div class="silme-alani">
+                @if (seciliExcel.Count > 0)
+                {
+                    <label class="kucuk-yazi" style="display:flex;gap:8px;align-items:flex-start">
+                        <input type="checkbox" style="width:auto;margin-top:3px" @bind="_excelSilindi" />
+                        <span>Bakım Takip Excel'indeki şu @seciliExcel.Count satırı sildim: No @string.Join(", ", seciliExcel).
+                            (Excel'den silinmezse BY Takip listeyi okurken bu kayıtları yeniden içeri alır.)</span>
+                    </label>
+                }
+                @if (!_silmeOnay)
+                {
+                    <button class="btn tehlike" style="margin-top:10px"
+                            disabled="@(_mesgul || _secili.Count == 0 || (seciliExcel.Count > 0 && !_excelSilindi))"
+                            @onclick="() => _silmeOnay = true">Seçilen @_secili.Count kaydı BY Takip'ten sil…</button>
+                }
+                else
+                {
+                    <div class="mesaj uyari" style="margin-top:10px">
+                        @_secili.Count olumsuzluk ve bağlı iş emri satırları kalıcı olarak silinecek. Silmeden önce veritabanının yedeği alınır.
+                        <div style="margin-top:8px;display:flex;gap:8px">
+                            <button class="btn tehlike" disabled="@_mesgul" @onclick="SilAsync">Evet, sil</button>
+                            <button class="btn" disabled="@_mesgul" @onclick="() => _silmeOnay = false">Vazgeç</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    private HashSet<int> _secili = new();
+    private bool _excelSilindi;
+    private bool _silmeOnay;
+    private List<YanlisTipKaydi>? _yanlisTip;
+    private List<string> _kabulTipler = new();
+    private string _tipler = "74BC50";
+    private FiixHazirlikSonucu? _onizleme;
+    private bool _mesgul;
+    private string? _mesaj;
+    private bool _mesajBasarili;
+    private bool _aktif;
+    private int _aralik = 5;
+
+    protected override void OnInitialized()
+    {
+        _aktif = Senkron.Ayar.Aktif;
+        _aralik = Senkron.Ayar.AralikDakika;
+        _tipler = Senkron.Ayar.BakimTipleri;
+        Senkron.Degisti += Yenile;
+    }
+
+    private void Yenile() => InvokeAsync(StateHasChanged);
+
+    private async Task OnizleAsync()
+    {
+        _mesgul = true;
+        _mesaj = null;
+        try
+        {
+            _onizleme = await Senkron.OnizleAsync();
+        }
+        catch (Exception ex)
+        {
+            _mesaj = "Fiix'ten okunamadı: " + ex.Message;
+            _mesajBasarili = false;
+        }
+        finally { _mesgul = false; }
+    }
+
+    private async Task CalistirAsync(bool tam)
+    {
+        _mesgul = true;
+        _mesaj = null;
+        try
+        {
+            var sonuc = await Senkron.SimdiCalistirAsync(tam);
+            _mesajBasarili = sonuc.Basarili;
+            _mesaj = sonuc.Basarili ? sonuc.Ozet : $"{sonuc.Ozet}: {sonuc.Hata}";
+        }
+        finally { _mesgul = false; }
+    }
+
+    private async Task AyarKaydetAsync()
+    {
+        await Senkron.AyarlaAsync(_aktif, _aralik, _tipler);
+        _aralik = Senkron.Ayar.AralikDakika;
+        _mesaj = _aktif ? $"Otomatik senkron açıldı ({_aralik} dk)." : "Otomatik senkron kapatıldı.";
+        _mesajBasarili = true;
+    }
+
+    private async Task YanlisTipKontrolAsync()
+    {
+        _mesgul = true;
+        try
+        {
+            (_yanlisTip, _kabulTipler) = await YanlisTip.BulAsync(Senkron.Ayar.BakimTipleri);
+            _secili = _yanlisTip.Select(k => k.OlumsuzlukId).ToHashSet();
+            _excelSilindi = false;
+            _silmeOnay = false;
+        }
+        catch (Exception ex)
+        {
+            _mesaj = "Kontrol edilemedi: " + ex.Message;
+            _mesajBasarili = false;
+        }
+        finally { _mesgul = false; }
+    }
+
+    private void TumunuSec(ChangeEventArgs e)
+    {
+        _secili = e.Value is true && _yanlisTip is not null ? _yanlisTip.Select(k => k.OlumsuzlukId).ToHashSet() : new();
+        _silmeOnay = false;
+    }
+
+    private void Sec(int id, ChangeEventArgs e)
+    {
+        if (e.Value is true) _secili.Add(id); else _secili.Remove(id);
+        _silmeOnay = false;
+    }
+
+    private async Task SilAsync()
+    {
+        _mesgul = true;
+        try
+        {
+            var user = (await AuthState).User;
+            var sonuc = await YanlisTip.SilAsync(_secili.ToList(), Senkron.Ayar.BakimTipleri,
+                user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "",
+                user.Identity?.Name ?? "");
+            _mesaj = $"{sonuc.Silinen} olumsuzluk ve {sonuc.SilinenIsEmri} iş emri satırı silindi. Yedek: {sonuc.YedekDosyasi}"
+                     + (sonuc.Atlanan.Count > 0 ? $" · Artık yanlış tip sayılmadığı için atlanan: #{string.Join(", #", sonuc.Atlanan)}" : "");
+            _mesajBasarili = true;
+            (_yanlisTip, _kabulTipler) = await YanlisTip.BulAsync(Senkron.Ayar.BakimTipleri);
+            _secili = _yanlisTip.Select(k => k.OlumsuzlukId).ToHashSet();
+        }
+        catch (Exception ex)
+        {
+            _mesaj = "Silinemedi: " + ex.Message;
+            _mesajBasarili = false;
+        }
+        finally
+        {
+            _mesgul = false;
+            _silmeOnay = false;
+            _excelSilindi = false;
+        }
+    }
+
+    private static string Kisalt(string s) => s.Length > 180 ? s[..180] + "…" : s;
+
+    public void Dispose() => Senkron.Degisti -= Yenile;
+}

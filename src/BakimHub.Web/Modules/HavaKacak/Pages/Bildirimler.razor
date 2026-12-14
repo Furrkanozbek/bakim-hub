@@ -1,0 +1,194 @@
+@page "/hava-kacak"
+@attribute [Authorize]
+@inject HavaKacakServisi Servis
+@inject ISnackbar Snackbar
+
+<PageTitle>Hava Kaçak Bildirimleri · Bakım Uygulamaları</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
+    <HkSekmeler Aktif="liste" />
+
+    @if (_ozet is not null)
+    {
+        <MudGrid Spacing="3" Class="mb-4">
+            <MudItem xs="6" md="3">@Kutu("Bugün", _ozet.Bugun, Icons.Material.Filled.Today, Color.Primary)</MudItem>
+            <MudItem xs="6" md="3">@Kutu("Son 30 gün", _ozet.Son30Gun, Icons.Material.Filled.DateRange, Color.Tertiary)</MudItem>
+            <MudItem xs="6" md="3">@Kutu("Büyük kaçak (30 gün)", _ozet.Buyuk30Gun, Icons.Material.Filled.Warning, Color.Error)</MudItem>
+            <MudItem xs="6" md="3">@Kutu("Fiix'e gitmeyi bekleyen", _ozet.Bekleyen, Icons.Material.Filled.CloudSync, _ozet.Bekleyen > 0 ? Color.Warning : Color.Success)</MudItem>
+        </MudGrid>
+    }
+
+    <MudPaper Outlined="true" Class="pa-3 mb-3">
+        <div class="d-flex flex-wrap gap-3 align-center">
+            <MudSelect T="int" Value="_gun" ValueChanged="GunDegistiAsync" Label="Dönem" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:160px">
+                <MudSelectItem T="int" Value="7">Son 7 gün</MudSelectItem>
+                <MudSelectItem T="int" Value="30">Son 30 gün</MudSelectItem>
+                <MudSelectItem T="int" Value="90">Son 90 gün</MudSelectItem>
+                <MudSelectItem T="int" Value="365">Son 1 yıl</MudSelectItem>
+            </MudSelect>
+            <MudSelect T="HavaKacakDurumu?" Value="_durum" ValueChanged="DurumDegistiAsync" Label="Durum" Variant="Variant.Outlined"
+                       Margin="Margin.Dense" Clearable="true" Style="max-width:220px">
+                @foreach (var d in Enum.GetValues<HavaKacakDurumu>())
+                {
+                    <MudSelectItem T="HavaKacakDurumu?" Value="d">@HavaKacakMetinleri.Of(d)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField T="string" @bind-Value="_arama" Label="Ara (yer, kod, bildiren, iş emri…)" Variant="Variant.Outlined"
+                          Margin="Margin.Dense" Immediate="true" DebounceInterval="350" OnDebounceIntervalElapsed="AraAsync"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Style="min-width:280px" Clearable="true" />
+            <MudSpacer />
+            <MudIconButton Icon="@Icons.Material.Filled.Refresh" OnClick="YukleAsync" title="Yenile" Disabled="_yukleniyor" />
+        </div>
+    </MudPaper>
+
+    <MudTable Items="_liste" Dense="true" Hover="true" Outlined="true" Elevation="0" Loading="_yukleniyor"
+              Breakpoint="Breakpoint.Sm" RowsPerPage="50" T="HavaKacakBildirimi">
+        <HeaderContent>
+            <MudTh>No</MudTh>
+            <MudTh>Zaman</MudTh>
+            <MudTh>Yer</MudTh>
+            <MudTh>Şiddet</MudTh>
+            <MudTh>Kaçak noktası</MudTh>
+            <MudTh>Bildiren</MudTh>
+            <MudTh>Foto</MudTh>
+            <MudTh>Fiix iş emri</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="No">@context.Id</MudTd>
+            <MudTd DataLabel="Zaman" Style="white-space:nowrap">@DisplayText.LocalTime(context.Zaman)</MudTd>
+            <MudTd DataLabel="Yer">
+                <div><b>@context.VarlikAdi</b> @if (!string.IsNullOrEmpty(context.VarlikKodu)) {<span class="hub-muted"> · @context.VarlikKodu</span>}</div>
+                <div class="hub-muted" style="font-size:.78rem">@context.VarlikYolu</div>
+                @if (!string.IsNullOrWhiteSpace(context.Aciklama))
+                {
+                    <div style="font-size:.8rem;max-width:420px">“@context.Aciklama”</div>
+                }
+            </MudTd>
+            <MudTd DataLabel="Şiddet">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@SiddetRengi(context.Siddet)">@HavaKacakMetinleri.Kisa(context.Siddet)</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Kaçak noktası">@HavaKacakMetinleri.Of(context.KacakNoktasi)</MudTd>
+            <MudTd DataLabel="Bildiren">
+                @context.BildirenAdi
+                @if (context.QrIleAcildi)
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.QrCode2" Size="Size.Small" Class="hub-muted" title="QR ile" Style="vertical-align:middle" />
+                }
+                @if (!string.IsNullOrEmpty(context.BildirenTelefon))
+                {
+                    <div class="hub-muted" style="font-size:.78rem">@context.BildirenTelefon</div>
+                }
+            </MudTd>
+            <MudTd DataLabel="Foto">@(context.FotoSayisi == 0 ? "—" : context.FotoSayisi.ToString())</MudTd>
+            <MudTd DataLabel="Fiix iş emri">
+                @if (context.FiixIsEmriId is not null)
+                {
+                    <b>@(context.FiixIsEmriKodu ?? $"#{context.FiixIsEmriId}")</b>
+                }
+                else
+                {
+                    <span class="hub-muted">—</span>
+                }
+            </MudTd>
+            <MudTd DataLabel="Durum">
+                <MudTooltip Text="@(context.HataMesaji ?? "")" Disabled="@string.IsNullOrEmpty(context.HataMesaji)">
+                    <MudChip T="string" Size="Size.Small" Color="@DurumRengi(context.Durum)" Variant="Variant.Outlined">
+                        @HavaKacakMetinleri.Of(context.Durum)
+                    </MudChip>
+                </MudTooltip>
+                @if (!string.IsNullOrEmpty(context.HataMesaji))
+                {
+                    <div class="hub-muted" style="font-size:.75rem;max-width:260px">@context.HataMesaji</div>
+                }
+            </MudTd>
+            <MudTd>
+                @if (context.Durum != HavaKacakDurumu.Gonderildi)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Send"
+                               Disabled="@(_gonderilen == context.Id)" OnClick="() => TekrarAsync(context)">
+                        @(_gonderilen == context.Id ? "Gönderiliyor…" : "Tekrar gönder")
+                    </MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText Class="hub-muted pa-4">Bu dönemde bildirim yok.</MudText>
+        </NoRecordsContent>
+        <PagerContent>
+            <MudTablePager RowsPerPageString="Sayfa başına:" InfoFormat="{first_item}-{last_item} / {all_items}" />
+        </PagerContent>
+    </MudTable>
+</MudContainer>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private List<HavaKacakBildirimi> _liste = new();
+    private HavaKacakOzeti? _ozet;
+    private int _gun = 30;
+    private HavaKacakDurumu? _durum;
+    private string? _arama;
+    private bool _yukleniyor;
+    private int? _gonderilen;
+
+    protected override Task OnInitializedAsync() => YukleAsync();
+
+    private async Task YukleAsync()
+    {
+        _yukleniyor = true;
+        try
+        {
+            _liste = await Servis.ListeAsync(_gun, _durum, _arama);
+            _ozet = await Servis.OzetAsync();
+        }
+        finally { _yukleniyor = false; }
+    }
+
+    private Task GunDegistiAsync(int g) { _gun = g; return YukleAsync(); }
+    private Task DurumDegistiAsync(HavaKacakDurumu? d) { _durum = d; return YukleAsync(); }
+    private Task AraAsync(string? _) => YukleAsync();
+
+    private async Task TekrarAsync(HavaKacakBildirimi b)
+    {
+        _gonderilen = b.Id;
+        try
+        {
+            var kullanici = (await AuthState).User.Identity?.Name;
+            var son = await Servis.TekrarGonderAsync(b.Id, kullanici);
+            if (son?.Durum == HavaKacakDurumu.Gonderildi)
+                Snackbar.Add($"#{b.Id} Fiix'e gönderildi: iş emri {son.FiixIsEmriKodu ?? son.FiixIsEmriId?.ToString()}", Severity.Success);
+            else
+                Snackbar.Add($"#{b.Id} tamamlanamadı: {son?.HataMesaji}", Severity.Warning);
+            await YukleAsync();
+        }
+        finally { _gonderilen = null; }
+    }
+
+    private static Color SiddetRengi(KacakSiddeti s) => s switch
+    {
+        KacakSiddeti.Buyuk => Color.Error,
+        KacakSiddeti.Orta => Color.Warning,
+        _ => Color.Success
+    };
+
+    private static Color DurumRengi(HavaKacakDurumu d) => d switch
+    {
+        HavaKacakDurumu.Gonderildi => Color.Success,
+        HavaKacakDurumu.KismenGonderildi => Color.Warning,
+        HavaKacakDurumu.Hata => Color.Error,
+        _ => Color.Default
+    };
+
+    private static RenderFragment Kutu(string baslik, int deger, string ikon, Color renk) => __builder =>
+    {
+        <MudPaper Outlined="true" Class="pa-4 d-flex align-center gap-3">
+            <MudIcon Icon="@ikon" Color="@renk" Size="Size.Large" />
+            <div>
+                <MudText Typo="Typo.h5"><b>@deger</b></MudText>
+                <MudText Typo="Typo.caption" Class="hub-muted">@baslik</MudText>
+            </div>
+        </MudPaper>
+    };
+}

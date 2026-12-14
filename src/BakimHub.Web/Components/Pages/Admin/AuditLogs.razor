@@ -1,0 +1,94 @@
+@page "/admin/audit"
+@inject AuditService Audit
+@inject AppCatalogService Catalog
+
+<PageTitle>Denetim kayıtları · Yönetim</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Denetim kayıtları</MudText>
+    <MudText Typo="Typo.body2" Class="mb-4 hub-muted">
+        Tüm girişler, çıkışlar, uygulama geçişleri ve yönetim işlemleri. En fazla 1000 kayıt listelenir; filtreyi daraltın.
+    </MudText>
+
+    <MudPaper Outlined="true" Class="pa-3 mb-3 d-flex flex-wrap gap-3 align-center">
+        <MudTextField @bind-Value="_text" Placeholder="Kullanıcı, detay veya IP..." Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search" Margin="Margin.Dense" Variant="Variant.Outlined"
+                      Style="max-width:300px" Immediate="true" OnKeyUp="OnKeyUpAsync" />
+        <MudSelect T="AuditAction?" @bind-Value="_action" Label="İşlem" Margin="Margin.Dense" Variant="Variant.Outlined"
+                   Style="max-width:260px" Clearable="true" AnchorOrigin="Origin.BottomCenter">
+            @foreach (var a in Enum.GetValues<AuditAction>())
+            {
+                <MudSelectItem T="AuditAction?" Value="@a">@DisplayText.Of(a)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="int" @bind-Value="_days" Label="Dönem" Margin="Margin.Dense" Variant="Variant.Outlined"
+                   Style="max-width:160px" AnchorOrigin="Origin.BottomCenter">
+            <MudSelectItem T="int" Value="1">Son 24 saat</MudSelectItem>
+            <MudSelectItem T="int" Value="7">Son 7 gün</MudSelectItem>
+            <MudSelectItem T="int" Value="30">Son 30 gün</MudSelectItem>
+            <MudSelectItem T="int" Value="90">Son 90 gün</MudSelectItem>
+            <MudSelectItem T="int" Value="365">Son 1 yıl</MudSelectItem>
+        </MudSelect>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.FilterAlt"
+                   OnClick="LoadAsync">Filtrele</MudButton>
+    </MudPaper>
+
+    <MudTable Items="_logs" Hover="true" Loading="_loading" Breakpoint="Breakpoint.Sm" Elevation="0"
+              Outlined="true" Dense="true" RowsPerPage="50">
+        <HeaderContent>
+            <MudTh Style="width:150px">Zaman</MudTh>
+            <MudTh>Kullanıcı</MudTh>
+            <MudTh>İşlem</MudTh>
+            <MudTh>Uygulama</MudTh>
+            <MudTh>Detay</MudTh>
+            <MudTh>IP</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Zaman">@DisplayText.LocalTime(context.Timestamp)</MudTd>
+            <MudTd DataLabel="Kullanıcı">@context.UserName</MudTd>
+            <MudTd DataLabel="İşlem">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                         Color="@(context.Success ? Color.Default : Color.Error)">@DisplayText.Of(context.Action)</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Uygulama">@AppName(context.ApplicationId)</MudTd>
+            <MudTd DataLabel="Detay"><span class="hub-detail">@context.Details</span></MudTd>
+            <MudTd DataLabel="IP">@context.IpAddress</MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText Class="pa-4">Kayıt bulunamadı.</MudText>
+        </NoRecordsContent>
+        <PagerContent>
+            <MudTablePager RowsPerPageString="Sayfa başına:" PageSizeOptions="new[] { 50, 100, 250 }" />
+        </PagerContent>
+    </MudTable>
+</MudContainer>
+
+@code {
+    private List<AuditLog> _logs = new();
+    private Dictionary<int, string> _appNames = new();
+    private string? _text;
+    private AuditAction? _action;
+    private int _days = 7;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _appNames = (await Catalog.GetAllAsync()).ToDictionary(a => a.Id, a => a.Name);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _logs = await Audit.SearchAsync(_text, _action, _days);
+        _loading = false;
+    }
+
+    private async Task OnKeyUpAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await LoadAsync();
+    }
+
+    private string AppName(int? id)
+        => id is null ? "" : _appNames.TryGetValue(id.Value, out var n) ? n : $"#{id} (silinmiş)";
+}

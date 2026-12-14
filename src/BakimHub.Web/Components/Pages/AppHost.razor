@@ -1,0 +1,76 @@
+@page "/app/{Id:int}"
+@inject AppCatalogService Catalog
+@inject WorkspaceState Workspace
+@inject NavigationManager Nav
+
+@* Gömülü uygulamalar MainLayout'taki iframe konteynerinde açılır; bu sayfa sadece aktif sekmeyi belirler. *@
+
+<PageTitle>@(_app?.Name ?? "Uygulama") · Bakım Uygulamaları</PageTitle>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_app is null)
+{
+    <MudContainer MaxWidth="MaxWidth.Small" Class="py-10">
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+            Bu uygulamaya erişim yetkiniz yok veya uygulama pasif durumda.
+        </MudAlert>
+    </MudContainer>
+}
+else if (_app.OpenMode == OpenMode.NewTab)
+{
+    <MudContainer MaxWidth="MaxWidth.Small" Class="py-10">
+        <MudPaper Outlined="true" Class="pa-6 d-flex flex-column align-center gap-4">
+            <AppIcon Icon="@_app.Icon" Size="56" />
+            <MudText Typo="Typo.h6" HtmlTag="h1">@_app.Name</MudText>
+            <MudText Typo="Typo.body2" Align="Align.Center" Class="hub-muted">
+                Bu uygulama güvenlik ayarları nedeniyle Hub içinde açılamıyor; yeni sekmede açılır.
+            </MudText>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.OpenInNew"
+                       Href="@($"launch/{_app.Id}")" Target="_blank">Yeni sekmede aç</MudButton>
+        </MudPaper>
+    </MudContainer>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private HubApplication? _app;
+    private bool _loading = true;
+    private bool _interactive;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        var userId = (await AuthState).User.GetUserId();
+        _app = userId is null ? null : await Catalog.GetUserAppAsync(userId, Id);
+        _loading = false;
+
+        // Ön-render (prerender) sırasında iframe açılmasın; aksi halde launch iki kez çağrılır.
+        if (_interactive) ApplyToWorkspace();
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        _interactive = true;
+        ApplyToWorkspace();
+    }
+
+    private void ApplyToWorkspace()
+    {
+        if (_app is not null && _app.IntegrationType == IntegrationType.HubModule)
+        {
+            Workspace.Deactivate();
+            Nav.NavigateTo(_app.Url.TrimStart('/'));
+            return;
+        }
+        if (_app is not null && _app.OpenMode == OpenMode.Embedded)
+            Workspace.Open(_app.Id, _app.Name, _app.Icon);
+        else
+            Workspace.Deactivate();
+    }
+}

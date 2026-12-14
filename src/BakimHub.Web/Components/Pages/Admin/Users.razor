@@ -1,0 +1,170 @@
+@page "/admin/users"
+@inject UserAdminService UserAdmin
+@inject AuditService Audit
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>Kullanıcılar · Yönetim</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
+    <div class="d-flex align-center mb-4 gap-3">
+        <div>
+            <MudText Typo="Typo.h5" HtmlTag="h1">Kullanıcılar</MudText>
+            <MudText Typo="Typo.body2" Class="hub-muted">Hub hesapları, roller ve uygulama yetkileri.</MudText>
+        </div>
+        <MudSpacer />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd"
+                   OnClick="CreateAsync">Yeni kullanıcı</MudButton>
+    </div>
+
+    <MudTable Items="_users" Hover="true" Loading="_users is null" Breakpoint="Breakpoint.Sm" Elevation="0"
+              Outlined="true" Filter="Filter" Dense="true" RowsPerPage="25">
+        <ToolBarContent>
+            <MudTextField @bind-Value="_search" Placeholder="Ad, kullanıcı adı, departman..." Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" Margin="Margin.Dense"
+                          Variant="Variant.Outlined" Class="mt-0" Style="max-width:320px" />
+        </ToolBarContent>
+        <HeaderContent>
+            <MudTh>Ad Soyad</MudTh>
+            <MudTh>Kullanıcı adı</MudTh>
+            <MudTh>Departman</MudTh>
+            <MudTh>Rol</MudTh>
+            <MudTh>Uygulama</MudTh>
+            <MudTh>Son giriş</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh Style="width:150px"></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ad Soyad"><b>@context.FullName</b><br /><MudText Typo="Typo.caption" Class="hub-muted">@context.Email</MudText></MudTd>
+            <MudTd DataLabel="Kullanıcı adı">@context.UserName</MudTd>
+            <MudTd DataLabel="Departman">@context.Department</MudTd>
+            <MudTd DataLabel="Rol">
+                @if (context.IsAdmin)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text">Yönetici</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text">Kullanıcı</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Uygulama">@context.AppCount</MudTd>
+            <MudTd DataLabel="Son giriş">@DisplayText.LocalTime(context.LastLoginAt)</MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                         Color="@(context.IsActive ? Color.Success : Color.Default)">
+                    @(context.IsActive ? "Aktif" : "Pasif")
+                </MudChip>
+            </MudTd>
+            <MudTd>
+                <MudIconButton Icon="@Icons.Material.Filled.Apps" Size="Size.Small" Color="Color.Primary"
+                               title="Uygulama yetkileri" OnClick="() => OpenAccess(context)" />
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle"
+                               OnClick="() => EditAsync(context)" />
+                <MudIconButton Icon="@Icons.Material.Filled.Password" Size="Size.Small" title="Şifre sıfırla"
+                               OnClick="() => ResetPasswordAsync(context)" />
+            </MudTd>
+        </RowTemplate>
+        <PagerContent>
+            <MudTablePager RowsPerPageString="Sayfa başına:" PageSizeOptions="new[] { 25, 50, 100 }" />
+        </PagerContent>
+    </MudTable>
+</MudContainer>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private List<UserListItem>? _users;
+    private string _search = "";
+    private ClaimsPrincipal _actor = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthState).User;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _users = await UserAdmin.GetUsersAsync();
+
+    private bool Filter(UserListItem u)
+        => string.IsNullOrWhiteSpace(_search)
+           || u.FullName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+           || u.UserName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+           || (u.Department?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false);
+
+    private void OpenAccess(UserListItem u) => Nav.NavigateTo($"admin/users/{u.Id}");
+
+    private static readonly DialogOptions DialogOpts = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+
+    private async Task CreateAsync()
+    {
+        var model = new UserEditModel();
+        var parameters = new DialogParameters<UserDialog> { { x => x.Model, model }, { x => x.IsNew, true } };
+        var dialog = await DialogService.ShowAsync<UserDialog>("Yeni kullanıcı", parameters, DialogOpts);
+        var result = await dialog.Result;
+        if (result is null || result.Canceled) return;
+
+        var r = await UserAdmin.CreateAsync(model);
+        if (!r.Succeeded)
+        {
+            ShowErrors(r);
+            return;
+        }
+        await Audit.LogAsync(AuditAction.UserCreated, _actor.GetUserId(), _actor.Identity?.Name,
+            details: $"{model.UserName} ({model.FullName}){(model.IsAdmin ? " · Yönetici" : "")}");
+        Snackbar.Add($"'{model.FullName}' oluşturuldu. Şimdi uygulama yetkilerini atayın.", Severity.Success);
+        Nav.NavigateTo($"admin/users/{model.Id}");
+    }
+
+    private async Task EditAsync(UserListItem u)
+    {
+        var model = new UserEditModel
+        {
+            Id = u.Id, UserName = u.UserName, FullName = u.FullName, Email = u.Email,
+            Department = u.Department, IsActive = u.IsActive, IsAdmin = u.IsAdmin
+        };
+        var parameters = new DialogParameters<UserDialog> { { x => x.Model, model }, { x => x.IsNew, false } };
+        var dialog = await DialogService.ShowAsync<UserDialog>("Kullanıcıyı düzenle", parameters, DialogOpts);
+        var result = await dialog.Result;
+        if (result is null || result.Canceled) return;
+
+        var r = await UserAdmin.UpdateAsync(model, _actor.GetUserId() ?? "");
+        if (!r.Succeeded)
+        {
+            ShowErrors(r);
+            return;
+        }
+
+        var changes = new List<string>();
+        if (u.IsActive != model.IsActive) changes.Add(model.IsActive ? "aktif yapıldı" : "pasif yapıldı");
+        if (u.IsAdmin != model.IsAdmin) changes.Add(model.IsAdmin ? "yönetici yapıldı" : "yöneticilik kaldırıldı");
+        await Audit.LogAsync(AuditAction.UserUpdated, _actor.GetUserId(), _actor.Identity?.Name,
+            details: $"{model.UserName}{(changes.Count > 0 ? " · " + string.Join(", ", changes) : "")}");
+        Snackbar.Add("Kullanıcı güncellendi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task ResetPasswordAsync(UserListItem u)
+    {
+        var parameters = new DialogParameters<PasswordDialog> { { x => x.UserName, u.FullName } };
+        var dialog = await DialogService.ShowAsync<PasswordDialog>("Şifre sıfırla", parameters, DialogOpts);
+        var result = await dialog.Result;
+        if (result is null || result.Canceled || result.Data is not string newPassword) return;
+
+        var r = await UserAdmin.ResetPasswordAsync(u.Id, newPassword);
+        if (!r.Succeeded)
+        {
+            ShowErrors(r);
+            return;
+        }
+        await Audit.LogAsync(AuditAction.UserPasswordReset, _actor.GetUserId(), _actor.Identity?.Name, details: u.UserName);
+        Snackbar.Add("Şifre sıfırlandı.", Severity.Success);
+    }
+
+    private void ShowErrors(Microsoft.AspNetCore.Identity.IdentityResult r)
+    {
+        foreach (var e in r.Errors)
+            Snackbar.Add(IdentityErrorText.Translate(e), Severity.Error);
+    }
+}

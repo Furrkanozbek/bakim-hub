@@ -1,0 +1,526 @@
+@page "/is-emri"
+@attribute [Authorize]
+@inject FiixIsEmriServisi Servis
+@inject FiixCeviriServisi Ceviri
+
+<PageTitle>Yeni iş emri · Fiix İş Emri</PageTitle>
+
+<div class="ie-modul">
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="pb-2">
+    <IeSekmeler Aktif="yeni" Aciklama="Makineyi seçin, sorunu yazın, iş tanımlarını ve sürelerini ekleyin. Fiix'e saat olarak gider." />
+
+    @if (_yetkili is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_yetkili == false)
+    {
+        <div class="ie-bant dikkat">
+            <MudIcon Icon="@Icons.Material.Outlined.Lock" Class="ie-bant-ikon" />
+            <div>Fiix'te iş emri açma yetkiniz yok. Yöneticinizden <b>Yönetim → Yetkiler</b> ekranından "Fiix İş Emri" yetkisini isteyin.</div>
+        </div>
+    }
+    else
+    {
+        @if (_hata is not null)
+        {
+            <div class="ie-bant olumsuz">
+                <MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" Class="ie-bant-ikon" />
+                <div style="flex:1">Fiix listeleri alınamadı: @_hata</div>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" OnClick="@(() => YukleAsync(true))">Tekrar dene</MudButton>
+            </div>
+        }
+        @if (_yukleniyor)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+        }
+
+        @if (_sonuc is not null)
+        {
+            var bant = _sonuc.Basarili ? (_sonuc.Uyarilar.Count > 0 ? "dikkat" : "olumlu") : "olumsuz";
+            <div class="ie-bant @bant">
+                <MudIcon Icon="@(_sonuc.Basarili ? Icons.Material.Outlined.CheckCircle : Icons.Material.Outlined.ErrorOutline)" Class="ie-bant-ikon" Style="font-size:1.8rem" />
+                <div style="flex:1">
+                    @if (_sonuc.Basarili)
+                    {
+                        <div class="ie-metin-2" style="font-size:.85rem">İş emri Fiix'te açıldı</div>
+                        <div class="ie-kod-buyuk">@(_sonuc.Kod ?? $"#{_sonuc.Id}")</div>
+                    }
+                    else
+                    {
+                        <div><b>İş emri açılamadı</b></div>
+                        <div class="ie-metin-2">@_sonuc.Hata</div>
+                    }
+                    @if (_sonuc.Uyarilar.Count > 0)
+                    {
+                        <ul>
+                            @foreach (var u in _sonuc.Uyarilar)
+                            {
+                                <li>@u</li>
+                            }
+                        </ul>
+                    }
+                </div>
+                <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" OnClick="@(() => _sonuc = null)" title="Kapat" />
+            </div>
+        }
+
+        <MudGrid Spacing="4">
+            @* ---------------- İş emri ---------------- *@
+            <MudItem xs="12" lg="6">
+                <section class="ie-bolum">
+                    <div class="ie-bolum-baslik">
+                        <h2>İş emri</h2>
+                        <small>Makine, bakım tipi, öncelik, sorun</small>
+                    </div>
+                    <MudStack Spacing="3">
+                        @if (_agacBos)
+                        {
+                            <div class="ie-hata-metin">
+                                Fiix ekipman listesi henüz alınamadı@(Servis.AgacDurumu.Hata is null ? "" : $": {Servis.AgacDurumu.Hata}").
+                            </div>
+                        }
+
+                        <MudSelect T="long?" Value="_kisimId" ValueChanged="KisimSecildi" ToStringFunc="KisimAdi"
+                                   Label="Kısım *" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomCenter" MaxHeight="420"
+                                   Disabled="_agacBos" Clearable="true"
+                                   AdornmentIcon="@Icons.Material.Outlined.Factory" Adornment="Adornment.Start">
+                            @foreach (var k in _agac.Kisimlar)
+                            {
+                                <MudSelectItem T="long?" Value="@k.Id">
+                                    <span>@k.Ad</span>
+                                    @if (k.Alan is not null)
+                                    {
+                                        <span class="ie-soluk" style="font-size:.8rem"> · @k.Alan</span>
+                                    }
+                                    <span class="ie-soluk" style="font-size:.8rem"> (@_agac.CocukSayisi(k.Id))</span>
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+
+                        <MudSelect T="long?" Value="_g.MakineId" ValueChanged="MakineSecildi" ToStringFunc="MakineAdi"
+                                   Label="Makine *" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomCenter" MaxHeight="420"
+                                   Disabled="@(_kisimId is null && _makineler.Count == 0)" Clearable="true"
+                                   HelperText="@(_kisimId is null ? "Önce kısım seçin" : $"{_makineler.Count} makine")"
+                                   AdornmentIcon="@Icons.Material.Outlined.PrecisionManufacturing" Adornment="Adornment.Start">
+                            @foreach (var m in _makineler)
+                            {
+                                <MudSelectItem T="long?" Value="@m.Id">
+                                    <span>@m.Ad</span>
+                                    @if (!string.IsNullOrEmpty(m.Kod))
+                                    {
+                                        <span class="ie-soluk" style="font-size:.8rem"> · @m.Kod</span>
+                                    }
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+
+                        <MudSelect T="long?" Value="_g.AltEkipmanId" ValueChanged="AltSecildi" ToStringFunc="AltAdi"
+                                   Label="Alt ekipman (isteğe bağlı)" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomCenter" MaxHeight="420"
+                                   Clearable="true" Disabled="@(_makine is null || _altlar.Count == 0)"
+                                   HelperText="@(_makine is null ? "Önce makine seçin" : _altlar.Count == 0 ? "Bu makinenin alt ekipmanı yok" : $"{_altlar.Count} alt ekipman")">
+                            @foreach (var a in _altlar)
+                            {
+                                <MudSelectItem T="long?" Value="@a.Dugum.Id">
+                                    <span>@a.Yol</span>
+                                    @if (!string.IsNullOrEmpty(a.Dugum.Kod))
+                                    {
+                                        <span class="ie-soluk" style="font-size:.8rem"> · @a.Dugum.Kod</span>
+                                    }
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+
+                        <MudAutocomplete T="VarlikDugumu" Value="_hizli" ValueChanged="HizliSecildi" SearchFunc="MakineAra"
+                                         ToStringFunc="@VarlikMetni" Label="ya da kod / ad ile bulun" Placeholder="ör. BY09, Banbury 9"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="250" MinCharacters="2"
+                                         ResetValueOnEmptyText="true" Clearable="true" MaxItems="40" Disabled="_agacBos"
+                                         Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search"
+                                         HelperText="Seçince kısım, makine ve alt ekipman kendiliğinden dolar">
+                            <ItemTemplate Context="d">
+                                <div>
+                                    <span style="font-weight:600">@d.Ad</span>
+                                    @if (!string.IsNullOrEmpty(d.Kod))
+                                    {
+                                        <span class="ie-soluk"> · @d.Kod</span>
+                                    }
+                                    <div class="ie-soluk" style="font-size:.78rem">@_agac.YolMetni(d.Id)</div>
+                                </div>
+                            </ItemTemplate>
+                        </MudAutocomplete>
+
+                        <div class="d-flex flex-wrap gap-3">
+                            <MudSelect T="long?" @bind-Value="_g.BakimTipiId" ToStringFunc="@(id => DegerAdi(_l?.BakimTipleri, id))" Label="Bakım tipi *" Variant="Variant.Outlined"
+                                       AnchorOrigin="Origin.BottomCenter" Style="min-width:240px;flex:2" MaxHeight="420">
+                                @foreach (var t in _l?.BakimTipleri ?? new())
+                                {
+                                    <MudSelectItem T="long?" Value="@t.Id">@t.Ad</MudSelectItem>
+                                }
+                            </MudSelect>
+                            <MudSelect T="long?" @bind-Value="_g.OncelikId" ToStringFunc="@(id => DegerAdi(_l?.Oncelikler, id))" Label="Öncelik" Variant="Variant.Outlined"
+                                       Clearable="true" AnchorOrigin="Origin.BottomCenter" Style="min-width:160px;flex:1">
+                                @foreach (var p in _l?.Oncelikler ?? new())
+                                {
+                                    <MudSelectItem T="long?" Value="@p.Id">@p.Ad</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </div>
+
+                        <MudTextField T="string" @bind-Value="_g.Aciklama" Label="Sorun açıklaması *" Variant="Variant.Outlined"
+                                      Lines="4" MaxLength="4000" Counter="4000" Immediate="true"
+                                      Placeholder="Arızayı ya da yapılacak işi kısaca yazın" />
+
+                        <div class="d-flex flex-wrap gap-3">
+                            <MudAutocomplete T="FiixUser" @bind-Value="_atanan" SearchFunc="KullaniciAra" ToStringFunc="@(u => u?.Name)"
+                                             Label="Atanan kullanıcı" Variant="Variant.Outlined"
+                                             ResetValueOnEmptyText="true" Clearable="true" MaxItems="30" Style="min-width:240px;flex:2"
+                                             Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Person"
+                                             HelperText="Fiix'te atama iş tanımlarına yazılır" />
+                            <MudSelect T="long?" @bind-Value="_g.DurumId" ToStringFunc="@(id => DegerAdi(_l?.Durumlar, id))" Label="Durum" Variant="Variant.Outlined"
+                                       AnchorOrigin="Origin.BottomCenter" Style="min-width:160px;flex:1">
+                                @foreach (var d in _l?.Durumlar ?? new())
+                                {
+                                    <MudSelectItem T="long?" Value="@d.Id">@d.Ad</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </div>
+                    </MudStack>
+                </section>
+            </MudItem>
+
+            @* ---------------- İş tanımları ---------------- *@
+            <MudItem xs="12" lg="6">
+                <section class="ie-bolum">
+                    <div class="ie-bolum-baslik">
+                        <h2>İş tanımları</h2>
+                        <small>Süre dakika girilir, Fiix'e saat gider</small>
+                    </div>
+
+                    @* İş yükü şeridi *@
+                    <div class="ie-serit-kutu">
+                        <div class="ie-serit-ust">
+                            <span class="ie-buyuk">@IeGorunum.Saat(ToplamDk)</span>
+                            <span class="ie-birim">saat</span>
+                            <span class="ie-aciklama">Fiix'e yazılacak tahmini işçilik · @IeGorunum.Sure(ToplamDk), @GorevSayisi iş tanımı</span>
+                        </div>
+                        <IeSerit Parcalar="SeritParcalari" />
+                        <div class="ie-lejant">
+                            @foreach (var t in Turler)
+                            {
+                                <span class="ie-durum @IeGorunum.TurSinifi(t.Ad)" style="font-size:.78rem;font-weight:400">@t.Ad</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="ie-gorevler">
+                        @if (_gorevler.Count == 0)
+                        {
+                            <div class="ie-bos">İş tanımı yok. Kullanıcı atanırsa açıklamadan tek bir iş tanımı açılıp ona atanır.</div>
+                        }
+
+                        @for (var i = 0; i < _gorevler.Count; i++)
+                        {
+                            var sira = i;
+                            var s = _gorevler[i];
+                            var turAdi = TurAdi(s.G.Tur);
+                            var sinif = IeGorunum.TurSinifi(turAdi);
+                            <div class="ie-gorev">
+                                <div class="ie-no @sinif">@(sira + 1)</div>
+                                <div>
+                                    <div class="ie-gorev-ust">
+                                        <span class="ie-gorev-adi">@(string.IsNullOrWhiteSpace(s.G.Aciklama) ? "Yeni iş tanımı" : s.G.Aciklama)</span>
+                                        <MudIconButton Icon="@Icons.Material.Outlined.ArrowUpward" Size="Size.Small" Disabled="@(sira == 0)"
+                                                       OnClick="@(() => Tasi(sira, -1))" title="Yukarı taşı" />
+                                        <MudIconButton Icon="@Icons.Material.Outlined.ArrowDownward" Size="Size.Small" Disabled="@(sira == _gorevler.Count - 1)"
+                                                       OnClick="@(() => Tasi(sira, 1))" title="Aşağı taşı" />
+                                        <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small"
+                                                       OnClick="@(() => _gorevler.RemoveAt(sira))" title="Sil" />
+                                    </div>
+                                    <MudTextField T="string" @bind-Value="s.G.Aciklama" Label="Yapılacak iş" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                  Lines="2" Immediate="true" Class="mb-2" />
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <MudNumericField T="int?" @bind-Value="s.G.SureDk" Label="Süre (dk)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                         Min="0" Max="100000" Immediate="true" Style="max-width:130px"
+                                                         HelperText="@(s.G.SureDk is > 0 ? $"= {IeGorunum.Saat(s.G.SureDk.Value)} saat" : " ")" />
+                                        <MudSelect T="int?" @bind-Value="s.G.Tur" ToStringFunc="TurAdi" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                   AnchorOrigin="Origin.BottomCenter" Style="max-width:170px">
+                                            @foreach (var t in Turler)
+                                            {
+                                                <MudSelectItem T="int?" Value="@t.Deger">
+                                                    <span class="ie-durum @IeGorunum.TurSinifi(t.Ad)">@t.Ad</span>
+                                                </MudSelectItem>
+                                            }
+                                        </MudSelect>
+                                        <MudAutocomplete T="FiixUser" @bind-Value="s.Atanan" SearchFunc="KullaniciAra" ToStringFunc="@(u => u?.Name)"
+                                                         Label="Atanan (boşsa iş emrindeki)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                         ResetValueOnEmptyText="true" Clearable="true" MaxItems="30" Style="min-width:200px;flex:1" />
+                                    </div>
+                                    @if (sinif == "tur-muayene")
+                                    {
+                                        <div class="ie-not">
+                                            <MudIcon Icon="@Icons.Material.Outlined.FactCheck" Size="Size.Small" />
+                                            Fiix'te sonuçlar "@Ceviri.Ayar.MuayeneGecti" / "@Ceviri.Ayar.MuayeneKaldi" olarak açılır
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <button type="button" class="ie-ekle-dugme" @onclick="GorevEkle">
+                        <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" /> İş tanımı ekle
+                    </button>
+                </section>
+            </MudItem>
+        </MudGrid>
+
+        @if (_dogrulama.Count > 0)
+        {
+            <div class="ie-bant dikkat" style="margin-top:20px">
+                <MudIcon Icon="@Icons.Material.Outlined.Info" Class="ie-bant-ikon" />
+                <div>
+                    <b>Eksik bilgi</b>
+                    <ul>
+                        @foreach (var h in _dogrulama)
+                        {
+                            <li>@h</li>
+                        }
+                    </ul>
+                </div>
+            </div>
+        }
+
+        @* ---------------- Gönder çubuğu ---------------- *@
+        <div class="ie-cubuk">
+            <div class="ie-cetvel">
+                <div>
+                    <b class="yazi">@(SeciliVarlikAdi ?? "Makine seçilmedi")</b>
+                    <span>Makine</span>
+                </div>
+                <div>
+                    <b>@GorevSayisi</b>
+                    <span>İş tanımı</span>
+                </div>
+                <div>
+                    <b>@IeGorunum.Sure(ToplamDk)</b>
+                    <span>Toplam süre</span>
+                </div>
+            </div>
+            <div class="ie-cubuk-sag">
+                <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="FormuTemizle" Disabled="_gonderiliyor">Temizle</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" OnClick="GonderAsync"
+                           Disabled="@(_gonderiliyor || _l is null)"
+                           StartIcon="@(_gonderiliyor ? null : Icons.Material.Outlined.Send)">
+                    @if (_gonderiliyor)
+                    {
+                        <MudProgressCircular Indeterminate="true" Size="Size.Small" Class="mr-2" />
+                        <span>Gönderiliyor</span>
+                    }
+                    else
+                    {
+                        <span>Fiix'te iş emri aç</span>
+                    }
+                </MudButton>
+            </div>
+        </div>
+    }
+</MudContainer>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private sealed class GorevSatiri
+    {
+        public GorevGirdisi G { get; } = new();
+        public FiixUser? Atanan { get; set; }
+    }
+
+    private bool? _yetkili;
+    private bool _yukleniyor, _gonderiliyor;
+    private string? _hata;
+    private IsEmriListeleri? _l;
+    private HavaKacakVarlikServisi.Agac _agac = HavaKacakVarlikServisi.Agac.Bos;
+    private bool _agacBos => _agac.Dugumler.Count == 0;
+
+    private IsEmriGirdisi _g = new();
+    private long? _kisimId;
+    private IReadOnlyList<VarlikDugumu> _makineler = Array.Empty<VarlikDugumu>();
+    private VarlikDugumu? _makine;
+    private VarlikDugumu? _hizli;
+    private List<AltEkipman> _altlar = new();
+    private FiixUser? _atanan;
+    private List<GorevSatiri> _gorevler = new();
+    private List<string> _dogrulama = new();
+    private IsEmriSonucu? _sonuc;
+
+    private IReadOnlyList<GorevTuru> Turler => _l?.GorevTurleri ?? Servis.Ayar.EtkinGorevTurleri;
+
+    private int GorevSayisi => _gorevler.Count(x => !string.IsNullOrWhiteSpace(x.G.Aciklama));
+
+    private IReadOnlyList<IeSerit.Parca> SeritParcalari => _gorevler
+        .Where(x => !string.IsNullOrWhiteSpace(x.G.Aciklama) && x.G.SureDk is > 0)
+        .Select(x => new IeSerit.Parca(x.G.SureDk!.Value, TurAdi(x.G.Tur), x.G.Aciklama!))
+        .ToList();
+
+    private int ToplamDk => _gorevler.Where(s => !string.IsNullOrWhiteSpace(s.G.Aciklama)).Sum(s => Math.Max(0, s.G.SureDk ?? 0));
+
+    private string? SeciliVarlikAdi
+        => _g.AltEkipmanId is long a ? _altlar.FirstOrDefault(x => x.Dugum.Id == a)?.Dugum.Ad ?? _makine?.Ad : _makine?.Ad;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _yetkili = await Servis.YetkiliMiAsync((await AuthState).User);
+        if (_yetkili == true) await YukleAsync(false);
+    }
+
+    private async Task YukleAsync(bool yenile)
+    {
+        _yukleniyor = true;
+        _hata = null;
+        try
+        {
+            _l = await Servis.ListelerAsync(yenile);
+            _agac = await Servis.AgacAsync();
+            _g.DurumId ??= _l.VarsayilanDurum?.Id;
+            if (_gorevler.Count == 0) GorevEkle();
+        }
+        catch (Exception ex)
+        {
+            // Beklenmeyen hata sayfayı çökertmesin: mesajı göster, "Tekrar dene" ile yeniden yüklenebilsin
+            _hata = ex is FiixApiException or HttpRequestException or TaskCanceledException
+                ? ex.Message
+                : $"Beklenmeyen hata: {ex.GetBaseException().Message}";
+        }
+        finally { _yukleniyor = false; }
+    }
+
+    private string? TurAdi(int? deger) => Turler.FirstOrDefault(t => t.Deger == deger)?.Ad;
+
+    private Task<IEnumerable<VarlikDugumu>> MakineAra(string? q, CancellationToken ct)
+        => Task.FromResult<IEnumerable<VarlikDugumu>>(_agac.Ara(q, 40));
+
+    private Task<IEnumerable<FiixUser>> KullaniciAra(string? q, CancellationToken ct)
+    {
+        var liste = _l?.Kullanicilar ?? new List<FiixUser>();
+        if (string.IsNullOrWhiteSpace(q)) return Task.FromResult<IEnumerable<FiixUser>>(liste.Take(30));
+        var n = BYTakip.Core.Metinler.TurkceMetin.Normallestir(q);
+        return Task.FromResult<IEnumerable<FiixUser>>(liste
+            .Where(u => BYTakip.Core.Metinler.TurkceMetin.Normallestir(u.Name).Contains(n))
+            .Take(30));
+    }
+
+    private static string? VarlikMetni(VarlikDugumu? d)
+        => d is null ? null : string.IsNullOrEmpty(d.Kod) ? d.Ad : $"{d.Ad} ({d.Kod})";
+
+    // ---------- Kısım → Makine → Alt ekipman ----------
+
+    private void KisimSecildi(long? kisimId)
+    {
+        _kisimId = kisimId;
+        _makineler = kisimId is long k ? _agac.Makineler(k) : Array.Empty<VarlikDugumu>();
+        MakineSecildi(null);
+    }
+
+    private void MakineSecildi(long? makineId)
+    {
+        _makine = makineId is long m ? _agac.Bul(m) : null;
+        _g.MakineId = _makine?.Id;
+        _g.AltEkipmanId = null;
+        _altlar = _makine is null ? new() : FiixIsEmriServisi.AltEkipmanlar(_agac, _makine.Id);
+    }
+
+    private void AltSecildi(long? altId) => _g.AltEkipmanId = altId;
+
+    /// <summary>Hızlı aramada seçilen düğümü kısım / makine / alt ekipman kutularına dağıtır.</summary>
+    private void HizliSecildi(VarlikDugumu? d)
+    {
+        _hizli = null;
+        if (d is null) return;
+        var konum = _agac.Konum(d.Id);
+        if (konum.Kisim is not null)
+        {
+            _kisimId = konum.Kisim.Id;
+            _makineler = _agac.Makineler(konum.Kisim.Id);
+        }
+        else
+        {
+            // Kısım dışı kayıt: makineyi tek seçenek olarak göster
+            _kisimId = null;
+            _makineler = konum.Makine is null ? Array.Empty<VarlikDugumu>() : new[] { konum.Makine };
+        }
+        MakineSecildi(konum.Makine?.Id);
+        if (konum.AltEkipman is not null) _g.AltEkipmanId = konum.AltEkipman.Id;
+    }
+
+    private string? KisimAdi(long? id) => id is long i ? _agac.KisimBul(i)?.Etiket : null;
+
+    private string? MakineAdi(long? id)
+        => id is long i && _agac.Bul(i) is { } d ? (string.IsNullOrEmpty(d.Kod) ? d.Ad : $"{d.Ad} ({d.Kod})") : null;
+
+    private string? AltAdi(long? id) => id is long i ? _altlar.FirstOrDefault(x => x.Dugum.Id == i)?.Yol : null;
+
+    private static string? DegerAdi(List<FiixDeger>? liste, long? id) => id is long i ? liste?.FirstOrDefault(x => x.Id == i)?.Ad : null;
+
+    private void GorevEkle()
+    {
+        var s = new GorevSatiri();
+        s.G.Tur = Turler.FirstOrDefault()?.Deger ?? 0;
+        _gorevler.Add(s);
+    }
+
+    private void Tasi(int i, int yon)
+    {
+        var j = i + yon;
+        if (j < 0 || j >= _gorevler.Count) return;
+        (_gorevler[i], _gorevler[j]) = (_gorevler[j], _gorevler[i]);
+    }
+
+    private IsEmriGirdisi Girdi()
+    {
+        _g.AtananId = _atanan?.Id;
+        _g.Gorevler = _gorevler
+            .Where(s => !s.G.Bos)
+            .Select(s => new GorevGirdisi { Aciklama = s.G.Aciklama, SureDk = s.G.SureDk, Tur = s.G.Tur, AtananId = s.Atanan?.Id })
+            .ToList();
+        return _g;
+    }
+
+    private async Task GonderAsync()
+    {
+        var g = Girdi();
+        _dogrulama = FiixIsEmriServisi.Dogrula(g);
+        if (_dogrulama.Count > 0) return;
+
+        _gonderiliyor = true;
+        _sonuc = null;
+        StateHasChanged();
+        try
+        {
+            var user = (await AuthState).User;
+            _sonuc = await Servis.AcAsync(g, user.GetUserId(), user.Identity?.Name, user.GetDisplayName(), "form");
+            if (_sonuc.Basarili)
+            {
+                Temizle(sonucKalsin: true);
+            }
+        }
+        finally { _gonderiliyor = false; }
+    }
+
+    private void FormuTemizle() => Temizle(false);
+
+    private void Temizle(bool sonucKalsin)
+    {
+        var durum = _g.DurumId;
+        _g = new IsEmriGirdisi { DurumId = durum };
+        _kisimId = null;
+        _makineler = Array.Empty<VarlikDugumu>();
+        _makine = null;
+        _altlar = new();
+        _atanan = null;
+        _gorevler = new();
+        _dogrulama = new();
+        if (!sonucKalsin) _sonuc = null;
+        GorevEkle();
+    }
+}

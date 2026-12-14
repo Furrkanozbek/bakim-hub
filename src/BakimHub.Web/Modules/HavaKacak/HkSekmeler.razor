@@ -1,0 +1,29 @@
+@* Hava Kaçak modülünün yönetim ekranları için marka başlığı + sekmeler. *@
+
+<header class="hub-baslik sag-butonlu">
+    <div class="hub-baslik-ust">Hava kaçak bildirimi</div>
+    <h1>Hava kaçakları</h1>
+    <p>QR ile bildirilen kaçaklar Fiix'te Düzeltici Bakım iş emri olarak açılır.</p>
+    <div class="hub-baslik-sag">
+        <MudButton Href="hk" Target="_blank" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
+                   StartIcon="@Icons.Material.Outlined.AddAlert">Form ile bildir</MudButton>
+    </div>
+</header>
+
+<nav class="hub-sekmeler" role="tablist">
+    <a href="hava-kacak" class="hub-sekme @(Aktif == "liste" ? "active" : "")" role="tab" aria-selected="@(Aktif == "liste")">
+        <MudIcon Icon="@Icons.Material.Outlined.ListAlt" /> Bildirimler
+    </a>
+    <a href="hava-kacak/qr" class="hub-sekme @(Aktif == "qr" ? "active" : "")" role="tab" aria-selected="@(Aktif == "qr")">
+        <MudIcon Icon="@Icons.Material.Outlined.QrCode2" /> QR etiketleri
+    </a>
+    <AuthorizeView Roles="@Roles.Admin">
+        <a href="hava-kacak/ayarlar" class="hub-sekme @(Aktif == "ayarlar" ? "active" : "")" role="tab" aria-selected="@(Aktif == "ayarlar")">
+            <MudIcon Icon="@Icons.Material.Outlined.Settings" /> Ayarlar
+        </a>
+    </AuthorizeView>
+</nav>
+
+@code {
+    [Parameter] public string Aktif { get; set; } = "liste";
+}

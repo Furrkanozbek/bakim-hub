@@ -1,0 +1,267 @@
+@page "/by/olumsuzluklar"
+@implements IDisposable
+@inject OlumsuzlukServisi Servis
+@inject OncelikServisi Oncelik
+@inject NavigationManager Nav
+
+<PageTitle>Olumsuzluklar · BY Olumsuzluk Takip</PageTitle>
+
+<div class="sayfa-baslik">
+    <div>
+        <h1>Olumsuzluklar</h1>
+        <p>@(_gorunen?.Count ?? 0) kayıt · varsayılan sıralama YZ skoruna göre (en acil üstte)</p>
+    </div>
+    <div class="araclar">
+        <button class="btn" @onclick="SkorlariYenile" disabled="@_calisiyor">
+            @if (_calisiyor) { <span class="donme"></span> } else { <span>↻</span> } Skorları yenile
+        </button>
+        <a class="btn" href="@($"by/disa-aktar/olumsuzluklar.xlsx?{_filtre.SorguMetni()}")" download>⭳ Excel'e aktar</a>
+        <a class="btn birincil" href="by/olumsuzluk/yeni">＋ Yeni</a>
+    </div>
+</div>
+
+<div class="kart">
+    <div class="filtreler">
+        <div class="alan">
+            <label>Ara</label>
+            <input type="search" placeholder="iş, açıklama, not, WO no…" @bind="_filtre.Arama" @bind:event="oninput" @bind:after="Uygula" />
+        </div>
+        <div class="alan">
+            <label>Makina</label>
+            <select @bind="_filtre.Makina" @bind:after="Uygula">
+                <option value="">Tümü</option>
+                @foreach (var m in _makinalar)
+                {
+                    <option value="@m">@m</option>
+                }
+            </select>
+        </div>
+        <div class="alan">
+            <label>Durum</label>
+            <select @bind="_filtre.Durum" @bind:after="Uygula">
+                <option value="acik">Açık işler</option>
+                <option value="gecikmis">Termini geçen</option>
+                <option value="openwork-kapandi">OpenWork'te kapanan (onay bekliyor)</option>
+                <option value="olasi-tekrar">Olası tekrar (kontrol edilecek)</option>
+                @foreach (var d in Enum.GetValues<OlumsuzlukDurumu>())
+                {
+                    <option value="@d">@d.Metin()</option>
+                }
+                <option value="kapali">Kapalı (tamamlanan + iptal)</option>
+                <option value="tumu">Tümü</option>
+            </select>
+        </div>
+        <div class="alan">
+            <label>YZ önceliği</label>
+            <select @bind="_filtre.YzOncelik" @bind:after="Uygula">
+                <option value="">Tümü</option>
+                <option value="1">Acil</option>
+                <option value="2">Yüksek</option>
+                <option value="3">Orta</option>
+                <option value="4">Düşük</option>
+                <option value="isg">İSG riski</option>
+            </select>
+        </div>
+        <div class="alan">
+            <label>Ekipman</label>
+            <select @bind="_filtre.Ekipman" @bind:after="Uygula">
+                <option value="">Tümü</option>
+                @foreach (var e in _ekipmanlar)
+                {
+                    <option value="@e">@e</option>
+                }
+            </select>
+        </div>
+        <div class="alan">
+            <label>Kaynak</label>
+            <select @bind="_filtre.Kaynak" @bind:after="Uygula">
+                <option value="">Tümü</option>
+                @foreach (var k in Enum.GetValues<KayitKaynagi>())
+                {
+                    <option value="@k">@k.Metin()</option>
+                }
+            </select>
+        </div>
+        <div class="alan">
+            <label>Sorumlu</label>
+            <select @bind="_filtre.Sorumlu" @bind:after="Uygula">
+                <option value="">Tümü</option>
+                @foreach (var s in _sorumlular)
+                {
+                    <option value="@s">@s</option>
+                }
+            </select>
+        </div>
+        <div class="alan">
+            <label>Sıralama</label>
+            <select @bind="_filtre.Siralama" @bind:after="Uygula">
+                <option value="skor">YZ skoru</option>
+                <option value="tarih">Tespit tarihi (yeni)</option>
+                <option value="termin">Termin</option>
+                <option value="makina">Makina</option>
+            </select>
+        </div>
+    </div>
+
+    @if (_gorunen is null)
+    {
+        <p class="soluk"><span class="donme"></span> Yükleniyor…</p>
+    }
+    else if (_gorunen.Count == 0)
+    {
+        <p class="soluk">Filtreye uyan kayıt yok.</p>
+    }
+    else
+    {
+        var bugun = DateTime.Today;
+        <div class="tablo-kap">
+            <table class="tablo">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>YZ skoru</th>
+                        <th>YZ önerisi</th>
+                        <th>Onaylı</th>
+                        <th>Makina</th>
+                        <th>Ekipman</th>
+                        <th>İş / tespit</th>
+                        <th>Tespit</th>
+                        <th class="sayi">Gün</th>
+                        <th>Termin</th>
+                        <th>Sorumlu</th>
+                        <th>Durum</th>
+                        <th title="Bağlı OpenWork bildirimi sayısı">Bildirim</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ var sira = 0; }
+                    @foreach (var o in _gorunen)
+                    {
+                        sira++;
+                        <tr class="tiklanir @(o.Kapali ? "kapali" : "")" @onclick="@(() => Nav.NavigateTo($"by/olumsuzluk/{o.Id}"))">
+                            <td class="dar soluk">@sira</td>
+                            <td class="dar"><SkorCubugu Skor="o.YzSkor" Seviye="o.YzOncelik" Isg="o.IsgRiski" /></td>
+                            <td class="dar"><OncelikRozeti Seviye="o.YzOncelik" /></td>
+                            <td class="dar">
+                                <OncelikRozeti Seviye="o.Oncelik" />
+                                @if (o.Oncelik.HasValue && o.YzOncelik.HasValue && o.Oncelik != o.YzOncelik)
+                                {
+                                    <span class="fark" title="Onaylı öncelik ile YZ önerisi farklı">≠</span>
+                                }
+                            </td>
+                            <td class="dar"><b>@o.Makina</b></td>
+                            <td>@o.Ekipman</td>
+                            <td>
+                                <div class="is-adi">@o.IsAdi</div>
+                                @if (!string.IsNullOrWhiteSpace(o.Aciklama) && o.Aciklama != o.IsAdi)
+                                {
+                                    <div class="alt-metin">@Kisalt(o.Aciklama, 160)</div>
+                                }
+                            </td>
+                            <td class="dar">@(o.TespitTarihi?.ToString("dd.MM.yyyy"))</td>
+                            <td class="sayi">@o.AcikGun(bugun)</td>
+                            <td class="dar">
+                                @if (o.Termin is { } t)
+                                {
+                                    <span class="@(o.TerminGecti(bugun) ? "rozet oncelik-1" : "")">@t.ToString("dd.MM.yyyy")</span>
+                                }
+                            </td>
+                            <td>@(o.SorumluMaviYaka ?? o.SorumluBeyazYaka)</td>
+                            <td class="dar">
+                                <span class="rozet gri">@o.Durum.Metin()</span>
+                                @if (o.OpenWorkKapandiUyarisi)
+                                {
+                                    <span class="rozet uyari" title="Bağlı tüm OpenWork bildirimleri kapandı">OW kapandı</span>
+                                }
+                                @if (o.OlasiTekrarId is { } tekrarId && !o.Kapali)
+                                {
+                                    <span class="rozet uyari" title="#@tekrarId ile aynı arıza olabilir">olası tekrar</span>
+                                }
+                            </td>
+                            <td class="dar">
+                                @if (o.IsEmirleri.Count > 0)
+                                {
+                                    <span class="rozet mavi" title="@(string.Join(", ", o.IsEmirleri.Select(w => w.NoMetni)))">@o.IsEmirleri.Count</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "makina")] public string? QMakina { get; set; }
+    [SupplyParameterFromQuery(Name = "durum")] public string? QDurum { get; set; }
+    [SupplyParameterFromQuery(Name = "yz")] public string? QYz { get; set; }
+    [SupplyParameterFromQuery(Name = "kaynak")] public string? QKaynak { get; set; }
+    [SupplyParameterFromQuery(Name = "ara")] public string? QAra { get; set; }
+
+    private OlumsuzlukFiltresi _filtre = new();
+    private List<Olumsuzluk> _tumu = new();
+    private List<Olumsuzluk>? _gorunen;
+    private List<string> _makinalar = new();
+    private List<string> _ekipmanlar = new();
+    private List<string> _sorumlular = new();
+    private bool _calisiyor;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Servis.Degisti += Yenile;
+        await Yukle();
+    }
+
+    protected override void OnParametersSet()
+    {
+        _filtre = new OlumsuzlukFiltresi
+        {
+            Makina = QMakina,
+            Durum = string.IsNullOrWhiteSpace(QDurum) ? "acik" : QDurum,
+            YzOncelik = QYz,
+            Kaynak = QKaynak,
+            Arama = QAra,
+        };
+        Uygula();
+    }
+
+    private async Task Yukle()
+    {
+        _tumu = await Servis.TumuAsync();
+        _makinalar = _tumu.Select(o => o.Makina).Distinct().OrderBy(MakinaKodu.SiraNo).ThenBy(m => m).ToList();
+        _ekipmanlar = _tumu.Select(o => o.Ekipman).Where(e => !string.IsNullOrWhiteSpace(e)).Select(e => e!).Distinct().Order().ToList();
+        _sorumlular = _tumu.SelectMany(o => new[] { o.SorumluBeyazYaka, o.SorumluMaviYaka })
+            .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).Distinct().Order().ToList();
+        Uygula();
+    }
+
+    private void Uygula()
+    {
+        _gorunen = _filtre.Uygula(_tumu, DateTime.Today).ToList();
+    }
+
+    private async Task SkorlariYenile()
+    {
+        _calisiyor = true;
+        try
+        {
+            await Oncelik.TumunuYenidenHesaplaAsync();
+            await Yukle();
+        }
+        finally
+        {
+            _calisiyor = false;
+        }
+    }
+
+    private void Yenile() => _ = InvokeAsync(async () =>
+    {
+        await Yukle();
+        StateHasChanged();
+    });
+
+    private static string Kisalt(string s, int n) => s.Length <= n ? s : s[..n] + "…";
+
+    public void Dispose() => Servis.Degisti -= Yenile;
+}

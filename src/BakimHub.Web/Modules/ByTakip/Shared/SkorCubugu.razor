@@ -1,0 +1,23 @@
+@if (Skor is { } s)
+{
+    <div class="skor" title="YZ öncelik skoru: @s.ToString("0.0") / 100">
+        <div class="skor-cubuk">
+            <div class="skor-dolu oncelik-zemin-@((int)(Seviye ?? OncelikSeviyesi.Dusuk))" style="width:@(Math.Clamp(s, 0, 100).ToString("0", CultureInfo.InvariantCulture))%"></div>
+        </div>
+        <span class="skor-deger">@s.ToString("0")</span>
+        @if (Isg)
+        {
+            <span class="isg" title="İş güvenliği riski">İSG</span>
+        }
+    </div>
+}
+else
+{
+    <span class="soluk">—</span>
+}
+
+@code {
+    [Parameter] public double? Skor { get; set; }
+    [Parameter] public OncelikSeviyesi? Seviye { get; set; }
+    [Parameter] public bool Isg { get; set; }
+}

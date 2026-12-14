@@ -1,0 +1,237 @@
+@page "/admin/fiix/is-emri"
+@inject FiixWorkOrderService WorkOrders
+@inject AuditService Audit
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Fiix iş emri testi · Yönetim</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="py-6">
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="admin/fiix" Class="mb-2">
+        Fiix bağlantısı
+    </MudButton>
+    <MudText Typo="Typo.h5" HtmlTag="h1">Fiix iş emri testi</MudText>
+    <MudText Typo="Typo.body2" Class="mb-5 hub-muted">
+        Bir iş emrini Fiix'ten okuyun, tamamlama bilgilerini girin ve kapatın. Değişiklik <b>gerçek Fiix verisine</b> yazılır;
+        test için açtığınız bir iş emrini kullanın.
+    </MudText>
+
+    @* ---------- 1. İş emrini getir ---------- *@
+    <MudPaper Outlined="true" Class="pa-4 mb-4">
+        <div class="d-flex gap-2 align-center flex-wrap">
+            <MudTextField @bind-Value="_code" Label="İş emri kodu" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          Style="max-width:220px" Immediate="true" OnKeyUp="OnCodeKeyUp" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search"
+                       Disabled="@(_busy || string.IsNullOrWhiteSpace(_code))" OnClick="LoadAsync">Fiix'ten getir</MudButton>
+            @if (_busy)
+            {
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+            }
+        </div>
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Text" Class="mt-3">@_error</MudAlert>
+        }
+    </MudPaper>
+
+    @if (_wo is not null)
+    {
+        @* ---------- 2. İş emri bilgileri ---------- *@
+        <MudPaper Outlined="true" Class="pa-4 mb-4">
+            <div class="d-flex align-center gap-2 mb-3">
+                <MudText Typo="Typo.h6">İş emri @_wo.Code</MudText>
+                <MudChip T="string" Size="Size.Small" Color="@(IsClosedStatus(_wo.StatusId) ? Color.Success : Color.Info)" Variant="Variant.Text">
+                    @StatusName(_wo.StatusId)
+                </MudChip>
+                <MudSpacer />
+                <MudText Typo="Typo.caption" Class="hub-muted">Fiix id: @_wo.Id</MudText>
+            </div>
+            <MudSimpleTable Dense="true" Elevation="0">
+                <tbody>
+                    <tr><td class="hub-muted" style="width:180px">Açıklama</td><td>@_wo.Description</td></tr>
+                    <tr><td class="hub-muted">Ekipman</td><td>@Dash(_wo.Assets)</td></tr>
+                    <tr><td class="hub-muted">Atananlar</td><td>@Dash(_wo.AssignedUsers)</td></tr>
+                    <tr><td class="hub-muted">Oluşturulma</td><td>@Dash(_wo.CreatedText)</td></tr>
+                    <tr><td class="hub-muted">Hedef tamamlanma</td><td>@Dash(_wo.DueText)</td></tr>
+                    <tr><td class="hub-muted">Tamamlanma</td><td>@Dash(_wo.CompletedText)</td></tr>
+                    <tr><td class="hub-muted">Tamamlayan</td><td>@Dash(UserName(_wo.CompletedByUserId))</td></tr>
+                    <tr><td class="hub-muted">Tamamlama notu</td><td style="white-space:pre-wrap">@Dash(_wo.CompletionNotes)</td></tr>
+                </tbody>
+            </MudSimpleTable>
+            @if (_wo.Unsupported.Count > 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text" Class="mt-3">
+                    Bu Fiix'te API'den okunamayan alanlar: @string.Join(", ", _wo.Unsupported). Bu alanlar gönderilmeyecek.
+                </MudAlert>
+            }
+            <MudText Typo="Typo.caption" Class="hub-muted d-block mt-2">
+                Fiix tarih biçimi: @(_wo.DateKind == System.Text.Json.JsonValueKind.Number ? "epoch (ms)" : _wo.DateKind == System.Text.Json.JsonValueKind.String ? "metin" : "bilinmiyor")
+                @(string.IsNullOrEmpty(_wo.DateSample) ? "" : $"· örnek: {_wo.DateSample}")
+            </MudText>
+        </MudPaper>
+
+        @* ---------- 3. Tamamla ve kapat ---------- *@
+        <MudPaper Outlined="true" Class="pa-4 mb-4">
+            <MudText Typo="Typo.subtitle1" Class="mb-3"><b>Tamamlama bilgileri</b></MudText>
+            <MudStack Spacing="3">
+                <MudSelect T="long?" @bind-Value="_statusId" Label="Yeni durum" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           AnchorOrigin="Origin.BottomCenter">
+                    @foreach (var s in _statuses)
+                    {
+                        <MudSelectItem T="long?" Value="@s.Id">@(s.ControlId is null ? s.Name : $"{s.Name}  (kontrol {s.ControlId})")</MudSelectItem>
+                    }
+                </MudSelect>
+
+                @if (_wo.Supported.Contains("intCompletedByUserID"))
+                {
+                    <MudSelect T="long?" @bind-Value="_completedBy" Label="Tamamlayan (Fiix kullanıcısı)" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Clearable="true" AnchorOrigin="Origin.BottomCenter" MaxHeight="360">
+                        @foreach (var u in _users)
+                        {
+                            <MudSelectItem T="long?" Value="@u.Id">@u.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
+
+                @if (_wo.Supported.Contains("dtmDateCompleted"))
+                {
+                    <div class="d-flex gap-3 flex-wrap">
+                        <MudDatePicker @bind-Date="_completedDate" Label="Tamamlanma tarihi" Variant="Variant.Outlined"
+                                       Margin="Margin.Dense" DateFormat="dd.MM.yyyy" Style="max-width:220px" />
+                        <MudTimePicker @bind-Time="_completedTime" Label="Saat" Variant="Variant.Outlined"
+                                       Margin="Margin.Dense" Style="max-width:160px" />
+                    </div>
+                }
+
+                @if (_wo.Supported.Contains("strCompletionNotes"))
+                {
+                    <MudTextField @bind-Value="_notes" Label="Tamamlama notu" Variant="Variant.Outlined" Lines="4"
+                                  Placeholder="Yapılan işlem, değişen parça, kök neden…" />
+                }
+            </MudStack>
+
+            <div class="d-flex gap-2 mt-4">
+                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.TaskAlt"
+                           Disabled="@(_busy || _statusId is null)" OnClick="CompleteAsync">Fiix'e kaydet</MudButton>
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_busy"
+                           OnClick="LoadAsync">Fiix'ten yenile</MudButton>
+            </div>
+
+            @if (_lastSent is not null)
+            {
+                <MudAlert Severity="Severity.Success" Variant="Variant.Text" Class="mt-3">
+                    Fiix güncellemeyi kabul etti. Gönderilen alanlar: @string.Join(", ", _lastSent).
+                    Yukarıdaki bilgiler Fiix'ten yeniden okundu; Fiix ekranında da kontrol edin.
+                </MudAlert>
+            }
+        </MudPaper>
+    }
+</MudContainer>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private string? _code;
+    private bool _busy;
+    private string? _error;
+    private FiixWorkOrder? _wo;
+    private List<FiixStatus> _statuses = new();
+    private List<FiixUser> _users = new();
+
+    private long? _statusId;
+    private long? _completedBy;
+    private DateTime? _completedDate = DateTime.Today;
+    private TimeSpan? _completedTime = DateTime.Now.TimeOfDay;
+    private string? _notes;
+    private List<string>? _lastSent;
+    private ClaimsPrincipal _actor = new();
+
+    protected override async Task OnInitializedAsync() => _actor = (await AuthState).User;
+
+    private async Task OnCodeKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_code)) await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_code)) return;
+        _busy = true;
+        _error = null;
+        _lastSent = null;
+        try
+        {
+            if (_statuses.Count == 0) _statuses = await WorkOrders.GetStatusesAsync();
+            _wo = await WorkOrders.GetByCodeAsync(_code);
+            if (_wo is null)
+            {
+                _error = $"\"{_code}\" kodlu iş emri Fiix'te bulunamadı.";
+                return;
+            }
+            if (_users.Count == 0 && _wo.Supported.Contains("intCompletedByUserID"))
+            {
+                _users = await WorkOrders.GetUsersAsync();
+                _completedBy ??= _users.FirstOrDefault(u =>
+                    string.Equals(u.Name, _actor.GetDisplayName(), StringComparison.OrdinalIgnoreCase))?.Id;
+            }
+            _statusId = _statuses.FirstOrDefault(s => IsCloseName(s.Name))?.Id ?? _wo.StatusId;
+            _notes ??= _wo.CompletionNotes;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Fiix'ten okunamadı: {ex.Message}";
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task CompleteAsync()
+    {
+        if (_wo is null || _statusId is null) return;
+
+        var target = StatusName(_statusId);
+        var ok = await DialogService.ShowMessageBox(
+            "Fiix'e kaydedilsin mi?",
+            $"Fiix'te {_wo.Code} numaralı iş emri \"{target}\" durumuna alınacak ve girdiğiniz tamamlama bilgileri yazılacak. " +
+            "Bu gerçek Fiix verisini değiştirir.",
+            yesText: "Kaydet", cancelText: "Vazgeç");
+        if (ok != true) return;
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            DateTime? completedAt = _completedDate is null ? null : _completedDate.Value.Date + (_completedTime ?? TimeSpan.Zero);
+            _lastSent = await WorkOrders.CompleteAsync(_wo, _statusId.Value, _notes, _completedBy, completedAt);
+            await Audit.LogAsync(AuditAction.FiixWorkOrderUpdated, _actor.GetUserId(), _actor.Identity?.Name,
+                details: $"Fiix iş emri {_wo.Code} → {target} · alanlar: {string.Join(", ", _lastSent)}");
+            Snackbar.Add($"{_wo.Code} Fiix'te güncellendi.", Severity.Success);
+
+            var sent = _lastSent;
+            await LoadAsync();      // Fiix'ten tekrar oku: gerçekten değişti mi?
+            _lastSent = sent;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Fiix güncellemeyi reddetti: {ex.Message}";
+            await Audit.LogAsync(AuditAction.FiixWorkOrderUpdated, _actor.GetUserId(), _actor.Identity?.Name,
+                success: false, details: $"Fiix iş emri {_wo.Code} → {target} · hata: {ex.Message}");
+        }
+        finally { _busy = false; }
+    }
+
+    private static bool IsCloseName(string name)
+    {
+        var n = name.ToLowerInvariant();
+        return n.Contains("closed") || n.Contains("complete") || n.Contains("kapal") || n.Contains("tamam");
+    }
+
+    private bool IsClosedStatus(long? id) => id is not null && IsCloseName(StatusName(id));
+
+    private string StatusName(long? id)
+        => id is null ? "durum bilinmiyor" : _statuses.FirstOrDefault(s => s.Id == id)?.Name ?? $"durum #{id}";
+
+    private string? UserName(long? id)
+        => id is null ? null : _users.FirstOrDefault(u => u.Id == id)?.Name ?? $"kullanıcı #{id}";
+
+    private static string Dash(string? s) => string.IsNullOrWhiteSpace(s) ? "—" : s;
+}

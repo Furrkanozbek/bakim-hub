@@ -1,0 +1,61 @@
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="_form">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.UserName" For="@(() => Model.UserName)" Label="Kullanıcı adı"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="!IsNew"
+                                  Required="true" RequiredError="Kullanıcı adı zorunlu." />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.FullName" For="@(() => Model.FullName)" Label="Ad Soyad"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Required="true" RequiredError="Ad soyad zorunlu." />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.Email" For="@(() => Model.Email)" Label="E-posta (opsiyonel)"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.Department" For="@(() => Model.Department)" Label="Departman / Vardiya"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                @if (IsNew)
+                {
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="Model.Password" Label="İlk şifre" InputType="InputType.Password"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
+                                      RequiredError="Şifre zorunlu."
+                                      HelperText="En az 8 karakter; büyük harf, küçük harf ve rakam içermeli." />
+                    </MudItem>
+                }
+                <MudItem xs="12" sm="6">
+                    <MudSwitch T="bool" @bind-Value="Model.IsActive" Color="Color.Success"
+                               Label="@(Model.IsActive ? "Hesap aktif" : "Hesap pasif")" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSwitch T="bool" @bind-Value="Model.IsAdmin" Color="Color.Primary" Label="Yönetici (Admin)" />
+                </MudItem>
+            </MudGrid>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public UserEditModel Model { get; set; } = new();
+    [Parameter] public bool IsNew { get; set; }
+
+    private MudForm _form = default!;
+
+    private async Task SubmitAsync()
+    {
+        await _form.Validate();
+        if (!_form.IsValid) return;
+        MudDialog.Close(DialogResult.Ok(Model));
+    }
+}

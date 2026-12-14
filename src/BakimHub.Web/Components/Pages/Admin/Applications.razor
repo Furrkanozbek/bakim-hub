@@ -1,0 +1,142 @@
+@page "/admin/applications"
+@inject AppCatalogService Catalog
+@inject AuditService Audit
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Uygulamalar · Yönetim</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
+    <div class="d-flex align-center mb-4 gap-3">
+        <div>
+            <MudText Typo="Typo.h5" HtmlTag="h1">Uygulamalar</MudText>
+            <MudText Typo="Typo.body2" Class="hub-muted">Hub'a bağlı alt sistemler. Yeni bir uygulama eklemek için kod değişikliği gerekmez.</MudText>
+        </div>
+        <MudSpacer />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="() => EditAsync(null)">Yeni uygulama</MudButton>
+    </div>
+
+    <MudTable Items="_apps" Hover="true" Loading="_apps is null" Breakpoint="Breakpoint.Sm" Elevation="0"
+              Outlined="true" Filter="Filter" Dense="true" RowsPerPage="50">
+        <ToolBarContent>
+            <MudTextField @bind-Value="_search" Placeholder="Ara..." Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" Margin="Margin.Dense"
+                          Variant="Variant.Outlined" Class="mt-0" Style="max-width:320px" />
+        </ToolBarContent>
+        <HeaderContent>
+            <MudTh Style="width:64px">Sıra</MudTh>
+            <MudTh>Uygulama</MudTh>
+            <MudTh>URL</MudTh>
+            <MudTh>Entegrasyon</MudTh>
+            <MudTh>Açılış</MudTh>
+            <MudTh>Kullanıcı</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh Style="width:110px"></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Sıra">@context.SortOrder</MudTd>
+            <MudTd DataLabel="Uygulama">
+                <div class="d-flex align-center gap-3">
+                    <AppIcon Icon="@context.Icon" Size="32" />
+                    <div>
+                        <div><b>@context.Name</b></div>
+                        <MudText Typo="Typo.caption" Class="hub-muted">@context.Description</MudText>
+                    </div>
+                </div>
+            </MudTd>
+            <MudTd DataLabel="URL"><span class="hub-url">@context.Url</span></MudTd>
+            <MudTd DataLabel="Entegrasyon">@DisplayText.Of(context.IntegrationType)</MudTd>
+            <MudTd DataLabel="Açılış">@DisplayText.Of(context.OpenMode)</MudTd>
+            <MudTd DataLabel="Kullanıcı">@(_counts.GetValueOrDefault(context.Id))</MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                         Color="@(context.IsActive ? Color.Success : Color.Default)">
+                    @(context.IsActive ? "Aktif" : "Pasif")
+                </MudChip>
+            </MudTd>
+            <MudTd>
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle"
+                               OnClick="() => EditAsync(context)" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" title="Sil"
+                               OnClick="() => DeleteAsync(context)" />
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText Class="pa-4">Henüz uygulama tanımlanmamış.</MudText>
+        </NoRecordsContent>
+        <PagerContent>
+            <MudTablePager RowsPerPageString="Sayfa başına:" PageSizeOptions="new[] { 50, 100 }" />
+        </PagerContent>
+    </MudTable>
+</MudContainer>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private List<HubApplication>? _apps;
+    private Dictionary<int, int> _counts = new();
+    private string _search = "";
+    private ClaimsPrincipal _actor = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthState).User;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _apps = await Catalog.GetAllAsync();
+        _counts = await Catalog.GetUserCountsAsync();
+    }
+
+    private bool Filter(HubApplication a)
+        => string.IsNullOrWhiteSpace(_search)
+           || a.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
+           || a.Url.Contains(_search, StringComparison.OrdinalIgnoreCase);
+
+    private async Task EditAsync(HubApplication? app)
+    {
+        var model = app is null
+            ? new ApplicationEditModel { SortOrder = ((_apps?.Count ?? 0) + 1) * 10 }
+            : ApplicationEditModel.From(app);
+
+        var parameters = new DialogParameters<ApplicationDialog> { { x => x.Model, model } };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+        var dialog = await DialogService.ShowAsync<ApplicationDialog>(
+            app is null ? "Yeni uygulama" : "Uygulamayı düzenle", parameters, options);
+        var result = await dialog.Result;
+        if (result is null || result.Canceled) return;
+
+        try
+        {
+            var saved = await Catalog.SaveAsync(model.ToEntity());
+            await Audit.LogAsync(app is null ? AuditAction.ApplicationCreated : AuditAction.ApplicationUpdated,
+                _actor.GetUserId(), _actor.Identity?.Name, applicationId: saved.Id,
+                details: $"{saved.Name} · {saved.Url} · {saved.IntegrationType} · {saved.OpenMode} · {(saved.IsActive ? "Aktif" : "Pasif")}");
+            Snackbar.Add($"'{saved.Name}' kaydedildi.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task DeleteAsync(HubApplication app)
+    {
+        var ok = await DialogService.ShowMessageBox(
+            "Uygulamayı sil",
+            $"'{app.Name}' silinecek. Bu uygulamaya ait tüm kullanıcı yetkileri ve kayıtlı kimlik bilgileri de silinir. " +
+            "Geçici olarak kapatmak için silmek yerine pasif yapabilirsiniz.",
+            yesText: "Sil", cancelText: "Vazgeç");
+        if (ok != true) return;
+
+        await Catalog.DeleteAsync(app.Id);
+        await Audit.LogAsync(AuditAction.ApplicationDeleted, _actor.GetUserId(), _actor.Identity?.Name,
+            applicationId: app.Id, details: app.Name);
+        Snackbar.Add($"'{app.Name}' silindi.", Severity.Info);
+        await LoadAsync();
+    }
+}

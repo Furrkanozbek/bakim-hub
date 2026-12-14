@@ -1,0 +1,21 @@
+@* BY Olumsuzluk Takip modülü. Bilinçli olarak Components/_Imports.razor'dan (MudBlazor) ayrı tutulur:
+   sayfalar orijinal uygulamadaki gibi sade HTML + by-modul stilleriyle çalışır. *@
+@using System.Globalization
+@using System.Net.Http
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+@using static Microsoft.AspNetCore.Components.Web.RenderMode
+@using Microsoft.JSInterop
+@using BakimHub.Web.Modules.ByTakip
+@using BakimHub.Web.Modules.ByTakip.Shared
+@using BakimHub.Web.Services.ByTakip
+@using BYTakip.Core.Varliklar
+@using BYTakip.Core.Oncelik
+@using BYTakip.Core.OpenWork
+@using BYTakip.Infrastructure
+@using BYTakip.Infrastructure.DisaAktarma
+@using BYTakip.Infrastructure.IceAktarma
+@using BYTakip.Infrastructure.YapayZeka

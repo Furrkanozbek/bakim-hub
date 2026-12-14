@@ -1,0 +1,9 @@
+@* Uygulama ikonunu renkli bir kare içinde gösterir. *@
+<span class="hub-app-icon" style="@($"width:{Size}px;height:{Size}px")">
+    <MudIcon Icon="@IconCatalog.Get(Icon)" Style="@($"font-size:{Size * 0.58:0}px")" />
+</span>
+
+@code {
+    [Parameter] public string? Icon { get; set; }
+    [Parameter] public int Size { get; set; } = 40;
+}

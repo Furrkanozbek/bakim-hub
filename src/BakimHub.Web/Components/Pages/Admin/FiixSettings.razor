@@ -1,0 +1,230 @@
+@page "/admin/fiix"
+@inject FiixService Fiix
+@inject AuditService Audit
+@inject ISnackbar Snackbar
+
+<PageTitle>Fiix bağlantısı · Yönetim</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="py-6">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Fiix bağlantısı</MudText>
+    <MudText Typo="Typo.body2" Class="mb-5 hub-muted">
+        Hub'ın Fiix CMMS verilerine (iş emirleri, ekipmanlar…) API üzerinden erişmesi için anahtarlar.
+        Anahtarlar Fiix'te <b>Settings → Connect Management → API Application Settings</b> altında oluşturulur.
+    </MudText>
+
+    @if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudPaper Outlined="true" Class="pa-5 mb-4">
+            <MudForm @ref="_form">
+                <MudStack Spacing="3">
+                    <MudTextField @bind-Value="_model.BaseUrl" For="@(() => _model.BaseUrl)" Label="API adresi"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
+                                  HelperText="Fiix kiracı adresiniz. Test yönlendirme bildirirse burayı önerilen adresle değiştirin." />
+                    <MudTextField @bind-Value="_model.AppKey" For="@(() => _model.AppKey)" Label="Application Key"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
+                                  HelperText="@(KeyHint(_model.AppKey, "macmmsackp"))" autocomplete="off" />
+                    <MudTextField @bind-Value="_model.AccessKey" For="@(() => _model.AccessKey)" Label="Access Key"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
+                                  HelperText="@(KeyHint(_model.AccessKey, "macmmsaakp"))" autocomplete="off" />
+                    <MudTextField @bind-Value="_model.NewSecret" Label="Secret Key" InputType="InputType.Password"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Placeholder="@(_hasSecret ? "•••••••• kayıtlı (değiştirmek için yazın)" : "")"
+                                  HelperText="Şifrelenerek saklanır ve bir daha gösterilmez." autocomplete="new-password" />
+                    <MudSwitch T="bool" @bind-Value="_model.IsEnabled" Color="Color.Success"
+                               Label="@(_model.IsEnabled ? "Entegrasyon aktif" : "Entegrasyon kapalı")" />
+                </MudStack>
+            </MudForm>
+
+            <div class="d-flex gap-2 mt-4 flex-wrap">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save"
+                           Disabled="_busy" OnClick="SaveAsync">Kaydet</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.NetworkCheck"
+                           Disabled="@(_busy || !_saved)" OnClick="TestAsync">Bağlantıyı test et</MudButton>
+                @if (_busy)
+                {
+                    <MudProgressCircular Indeterminate="true" Size="Size.Small" Class="ml-2 align-self-center" />
+                }
+            </div>
+            @if (!_saved)
+            {
+                <MudText Typo="Typo.caption" Class="hub-muted d-block mt-2">Test için önce anahtarları kaydedin.</MudText>
+            }
+        </MudPaper>
+
+        @if (_result is not null)
+        {
+            <MudPaper Outlined="true" Class="pa-5 mb-4">
+                <MudAlert Severity="@(_result.Ok ? Severity.Success : Severity.Warning)" Variant="Variant.Text" Class="mb-3">
+                    @_result.Summary <span class="hub-muted">(@_result.ElapsedMs ms)</span>
+                </MudAlert>
+                <MudSimpleTable Dense="true" Elevation="0" Bordered="false">
+                    <tbody>
+                        @foreach (var c in _result.Checks)
+                        {
+                            <tr>
+                                <td style="width:32px">
+                                    <MudIcon Icon="@(c.Ok ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Cancel)"
+                                             Color="@(c.Ok ? Color.Success : Color.Error)" Size="Size.Small" />
+                                </td>
+                                <td><b>@c.Name</b></td>
+                                <td>@c.Detail</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        }
+        else if (_lastTestAt is not null)
+        {
+            <MudText Typo="Typo.caption" Class="hub-muted">
+                Son test: @DisplayText.LocalTime(_lastTestAt) · @(_lastTestOk == true ? "başarılı" : "başarısız")
+            </MudText>
+        }
+
+        @if (_saved)
+        {
+            <MudPaper Outlined="true" Class="pa-5 mb-4">
+                <MudText Typo="Typo.subtitle1"><b>Yazma yetkisi testi</b></MudText>
+                <MudText Typo="Typo.body2" Class="hub-muted mb-3">
+                    Kodunu yazdığınız iş emrinin açıklamasını okur ve <b>aynı değeri geri yazar</b>. Veri değişmez; ancak Fiix
+                    iş emrinin "son güncelleme" bilgisini yenileyebilir. Bunun için kapalı/eski bir iş emri veya test iş emri seçin.
+                </MudText>
+                <div class="d-flex gap-2 align-center flex-wrap">
+                    <MudTextField @bind-Value="_woCode" Label="İş emri kodu (ör. WO-1234)" Variant="Variant.Outlined"
+                                  Margin="Margin.Dense" Style="max-width:260px" Immediate="true" />
+                    <MudButton Variant="Variant.Outlined" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.EditNote"
+                               Disabled="@(_busy || string.IsNullOrWhiteSpace(_woCode))" OnClick="TestWriteAsync">Yazma testini çalıştır</MudButton>
+                </div>
+                @if (_writeResult is not null)
+                {
+                    <MudAlert Severity="@(_writeResult.Ok ? Severity.Success : Severity.Warning)" Variant="Variant.Text" Class="mt-3">
+                        @_writeResult.Summary
+                    </MudAlert>
+                    @foreach (var c in _writeResult.Checks)
+                    {
+                        <div class="d-flex gap-2 align-center mt-1">
+                            <MudIcon Icon="@(c.Ok ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Cancel)"
+                                     Color="@(c.Ok ? Color.Success : Color.Error)" Size="Size.Small" />
+                            <span><b>@c.Name:</b> @c.Detail</span>
+                        </div>
+                    }
+                }
+            </MudPaper>
+        }
+
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mt-4">
+            Anahtarlar, oluşturulduğu Fiix kullanıcısının yetkileriyle çalışır. Canlı kullanımda yönetici yerine sınırlı yetkili,
+            ayrı bir "Bakım Hub Entegrasyon" kullanıcısı önerilir. Fiix kotası: lisans başına günde 1.000 çağrı; bir test ~5 çağrı harcar.
+        </MudAlert>
+    }
+</MudContainer>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private MudForm _form = default!;
+    private FiixSettingsModel _model = new();
+    private FiixTestResult? _result;
+    private FiixTestResult? _writeResult;
+    private string? _woCode;
+    private ClaimsPrincipal _actor = new();
+    private bool _loading = true;
+    private bool _busy;
+    private bool _hasSecret;
+    private bool _saved;
+    private DateTime? _lastTestAt;
+    private bool? _lastTestOk;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthState).User;
+        var s = await Fiix.GetSettingsAsync();
+        if (s is not null)
+        {
+            _model = new FiixSettingsModel
+            {
+                BaseUrl = s.BaseUrl, AppKey = s.AppKey, AccessKey = s.AccessKey, IsEnabled = s.IsEnabled
+            };
+            _hasSecret = !string.IsNullOrEmpty(s.ProtectedSecret);
+            _saved = _hasSecret && !string.IsNullOrEmpty(s.AppKey);
+            _lastTestAt = s.LastTestAt;
+            _lastTestOk = s.LastTestOk;
+        }
+        _loading = false;
+    }
+
+    private static string KeyHint(string? value, string prefix)
+        => string.IsNullOrWhiteSpace(value) || value.Trim().StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? $"Genellikle \"{prefix}…\" ile başlar."
+            : $"Uyarı: bu anahtar genellikle \"{prefix}…\" ile başlar — doğru alana yapıştırdığınızdan emin olun.";
+
+    private async Task SaveAsync()
+    {
+        await _form.Validate();
+        if (!_form.IsValid) return;
+        if (!_hasSecret && string.IsNullOrWhiteSpace(_model.NewSecret))
+        {
+            Snackbar.Add("İlk kayıtta Secret Key zorunlu.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var secretChanged = !string.IsNullOrWhiteSpace(_model.NewSecret);
+            await Fiix.SaveSettingsAsync(_model, _actor.Identity?.Name);
+            await Audit.LogAsync(AuditAction.IntegrationSettingsUpdated, _actor.GetUserId(), _actor.Identity?.Name,
+                details: $"Fiix · {_model.BaseUrl} · {(_model.IsEnabled ? "aktif" : "kapalı")}{(secretChanged ? " · Secret Key değişti" : "")}");
+            _model.NewSecret = null;
+            _hasSecret = true;
+            _saved = true;
+            Snackbar.Add("Fiix ayarları kaydedildi. Şimdi bağlantıyı test edebilirsiniz.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Kaydedilemedi: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task TestWriteAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_woCode)) return;
+        _busy = true;
+        _writeResult = null;
+        try
+        {
+            _writeResult = await Fiix.TestWriteAccessAsync(_woCode);
+            await Audit.LogAsync(AuditAction.IntegrationTested, _actor.GetUserId(), _actor.Identity?.Name,
+                success: _writeResult.Ok, details: $"Fiix yazma testi · {_woCode} · {_writeResult.Summary}");
+        }
+        catch (Exception ex)
+        {
+            _writeResult = new FiixTestResult(false, "Test çalıştırılamadı.",
+                new[] { new FiixCheck("Hata", false, ex.Message) }, 0);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task TestAsync()
+    {
+        _busy = true;
+        _result = null;
+        try
+        {
+            _result = await Fiix.TestConnectionAsync();
+            await Audit.LogAsync(AuditAction.IntegrationTested, _actor.GetUserId(), _actor.Identity?.Name,
+                success: _result.Ok, details: $"Fiix · {_result.Summary}");
+        }
+        catch (Exception ex)
+        {
+            _result = new FiixTestResult(false, "Test çalıştırılamadı.",
+                new[] { new FiixCheck("Hata", false, ex.Message) }, 0);
+        }
+        finally { _busy = false; }
+    }
+}

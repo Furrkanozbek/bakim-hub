@@ -1,0 +1,173 @@
+@page "/hava-kacak/qr"
+@attribute [Authorize]
+@inject HavaKacakServisi Servis
+@inject HavaKacakVarlikServisi Varliklar
+@inject NavigationManager Nav
+
+<PageTitle>QR etiketleri · Hava Kaçak</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+    <HkSekmeler Aktif="qr" />
+
+    <MudAlert Severity="@(_yerelAdres ? Severity.Warning : Severity.Info)" Variant="Variant.Text" Dense="true" Class="mb-4">
+        QR kodlarına yazılacak adres: <b>@_temel/hk/…</b>
+        @if (_yerelAdres)
+        {
+            <span> — bu adres telefonlardan açılmaz. <AuthorizeView Roles="@Roles.Admin">Ayarlar'dan "QR adresi"ni fabrika ağındaki Hub adresiyle değiştirin.</AuthorizeView></span>
+        }
+    </MudAlert>
+
+    <MudGrid Spacing="4">
+        @* ---------- Ekipman seçimi ---------- *@
+        <MudItem xs="12" md="7">
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudText Typo="Typo.subtitle1" Class="mb-1"><b>Etiket basılacak yerleri seçin</b></MudText>
+                <MudText Typo="Typo.body2" Class="hub-muted mb-3">
+                    Departman, makine ya da alt ekipman arayın. Bir departmanın ya da makinenin altındakilerin hepsini tek seferde ekleyebilirsiniz.
+                </MudText>
+                <MudTextField T="string" @bind-Value="_sorgu" Placeholder="Ad veya Fiix kodu (en az 2 harf)…" Variant="Variant.Outlined"
+                              Margin="Margin.Dense" Immediate="true" DebounceInterval="250" OnDebounceIntervalElapsed="Ara"
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" />
+
+                @if (_hata is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Variant="Variant.Text" Class="mt-3">@_hata</MudAlert>
+                }
+
+                <MudSimpleTable Dense="true" Hover="true" Elevation="0" Class="mt-2">
+                    <tbody>
+                        @foreach (var d in _sonuclar)
+                        {
+                            var altSayi = AltindakiSayi(d.Id);
+                            <tr>
+                                <td>
+                                    <div><b>@d.Ad</b> <span class="hub-muted">@d.Kod</span></div>
+                                    <div class="hub-muted" style="font-size:.78rem">@HavaKacakMetinleri.Of(d.Tur, _agac.AltEkipmanMi(d)) · @_agac.YolMetni(d.Id)</div>
+                                </td>
+                                <td style="width:1%;white-space:nowrap;text-align:right">
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Disabled="@_secili.Contains(d.Id)"
+                                               OnClick="() => Ekle(d.Id)">Ekle</MudButton>
+                                    @if (altSayi > 0)
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="() => AltindakilerleEkle(d.Id)">
+                                            + altındakiler (@altSayi)
+                                        </MudButton>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+                @if (_sonuclar.Count == 0 && (_sorgu?.Trim().Length ?? 0) >= 2)
+                {
+                    <MudText Class="hub-muted pa-3" Typo="Typo.body2">Eşleşen kayıt yok.</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+
+        @* ---------- Seçilenler ---------- *@
+        <MudItem xs="12" md="5">
+            <MudPaper Outlined="true" Class="pa-4">
+                <div class="d-flex align-center mb-2">
+                    <MudText Typo="Typo.subtitle1"><b>Seçilen etiketler (@(_secili.Count + (_genel ? 1 : 0)))</b></MudText>
+                    <MudSpacer />
+                    @if (_secili.Count > 0)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => _secili.Clear()">Temizle</MudButton>
+                    }
+                </div>
+
+                <MudCheckBox T="bool" @bind-Value="_genel" Label="Genel form QR'ı (yer formda seçilir)" Dense="true" />
+
+                <div class="d-flex flex-wrap gap-1 my-2" style="max-height:320px;overflow:auto">
+                    @foreach (var id in _secili)
+                    {
+                        var d = _agac.Bul(id);
+                        <MudChip T="string" Size="Size.Small" OnClose="() => _secili.Remove(id)">@(d?.Ad ?? $"#{id}")</MudChip>
+                    }
+                </div>
+                @if (_secili.Count >= Etiketler.EnFazlaEtiket)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Text">Bir seferde en fazla @Etiketler.EnFazlaEtiket etiket basılır.</MudAlert>
+                }
+
+                <MudRadioGroup T="string" @bind-Value="_boyut" Class="mt-2">
+                    <MudRadio T="string" Value="@("kucuk")" Color="Color.Primary" Dense="true">Küçük (A4'te 3 sütun, QR 38 mm)</MudRadio>
+                    <MudRadio T="string" Value="@("buyuk")" Color="Color.Primary" Dense="true">Büyük (A4'te 2 sütun, QR 60 mm)</MudRadio>
+                </MudRadioGroup>
+
+                <MudButton Class="mt-3" FullWidth="true" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print"
+                           Disabled="@(_secili.Count == 0 && !_genel)" Href="@YazdirAdresi" Target="_blank">
+                    Etiketleri yazdır
+                </MudButton>
+                <MudText Typo="Typo.caption" Class="hub-muted d-block mt-2">
+                    Yağ/kir için etiketleri lamine edin veya dış mekân etiket kâğıdı kullanın. Makinede kaçak olası noktaya yakın, göz hizasında yapıştırın.
+                </MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudContainer>
+
+@code {
+    private HavaKacakVarlikServisi.Agac _agac = HavaKacakVarlikServisi.Agac.Bos;
+    private List<VarlikDugumu> _sonuclar = new();
+    private readonly HashSet<long> _secili = new();
+    private string? _sorgu;
+    private string? _hata;
+    private bool _genel;
+    private string _boyut = "kucuk";
+    private string _temel = "";
+    private bool _yerelAdres;
+
+    private string YazdirAdresi =>
+        $"hk/etiket?ids={string.Join(",", _secili.Take(Etiketler.EnFazlaEtiket))}&boyut={_boyut}{(_genel ? "&genel=1" : "")}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ayar = await Servis.AyarAsync();
+        _temel = string.IsNullOrWhiteSpace(ayar.GenelAdres) ? Nav.BaseUri.TrimEnd('/') : ayar.GenelAdres!;
+        _yerelAdres = Uri.TryCreate(_temel, UriKind.Absolute, out var u) && (u.IsLoopback || u.Host == "localhost");
+
+        try
+        {
+            _agac = await Varliklar.AgacAsync();
+            if (_agac.Dugumler.Count == 0)
+                _hata = Varliklar.Durum.Hata ?? "Ekipman listesi Fiix'ten alınamadı.";
+        }
+        catch (Exception ex) when (ex is FiixApiException or HttpRequestException or TaskCanceledException)
+        {
+            _hata = ex.Message;
+        }
+    }
+
+    private void Ara(string? q) => _sonuclar = _agac.Ara(q, 40);
+
+    private void Ekle(long id)
+    {
+        if (_secili.Count < Etiketler.EnFazlaEtiket) _secili.Add(id);
+    }
+
+    private void AltindakilerleEkle(long id)
+    {
+        foreach (var d in AltindakilerVeKendisi(id))
+        {
+            if (_secili.Count >= Etiketler.EnFazlaEtiket) break;
+            _secili.Add(d);
+        }
+    }
+
+    private IEnumerable<long> AltindakilerVeKendisi(long id)
+    {
+        var kuyruk = new Queue<long>(new[] { id });
+        var gorulen = new HashSet<long>();
+        while (kuyruk.Count > 0)
+        {
+            var x = kuyruk.Dequeue();
+            if (!gorulen.Add(x)) continue;
+            yield return x;
+            foreach (var c in _agac.Cocuklar(x)) kuyruk.Enqueue(c.Id);
+        }
+    }
+
+    private int AltindakiSayi(long id) => AltindakilerVeKendisi(id).Count() - 1;
+}

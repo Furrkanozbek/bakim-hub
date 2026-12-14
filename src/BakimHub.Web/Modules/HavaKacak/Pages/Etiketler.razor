@@ -1,0 +1,102 @@
+@page "/hk/etiket"
+@layout HkFormLayout
+@attribute [Authorize]
+@inject HavaKacakServisi Servis
+@inject HavaKacakVarlikServisi Varliklar
+
+@* Yazdırılabilir QR etiketleri. /hava-kacak/qr ekranından açılır: ?ids=12,34&boyut=buyuk&genel=1 *@
+
+<PageTitle>Hava kaçak QR etiketleri</PageTitle>
+
+<div class="hk-etiket-sayfa">
+    <div class="hk-etiket-arac">
+        <div>
+            <h1>Hava kaçak QR etiketleri</h1>
+            <p>@_etiketler.Count etiket · QR adresi: <code>@_temel</code>. Yazdırırken "Ölçek: %100 / Gerçek boyut" seçin.</p>
+        </div>
+        <button id="hk-yazdir" type="button" class="hk-dugme hk-dugme-ana">Yazdır</button>
+    </div>
+
+    @if (_etiketler.Count == 0)
+    {
+        <div class="hk-kart hk-bilgi">Etiket seçilmedi. Bakım Hub → Hava Kaçak → QR etiketleri ekranından ekipman seçin.</div>
+    }
+
+    <div class="hk-etiketler @(_buyuk ? "buyuk" : "")">
+        @foreach (var e in _etiketler)
+        {
+            <div class="hk-etiket">
+                <div class="hk-etiket-bant">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" /></svg>
+                    HAVA KAÇAĞI BİLDİR
+                </div>
+                <div class="hk-etiket-qr" data-qr-url="@e.Url"></div>
+                <div class="hk-etiket-ad">@e.Ad</div>
+                @if (!string.IsNullOrWhiteSpace(e.Kod))
+                {
+                    <div class="hk-etiket-kod">@e.Kod</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(e.Yol))
+                {
+                    <div class="hk-etiket-yol">@e.Yol</div>
+                }
+                <div class="hk-etiket-ipucu">Telefon kamerasıyla okutun</div>
+                <div class="hk-etiket-alt">
+                    <img src="img/prometeon-logo.png" alt="Prometeon" />
+                    <span class="hk-etiket-url">@e.KisaUrl</span>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+<script src="js/lib/qrcode.js"></script>
+<script src="js/hava-kacak-etiket.js"></script>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "ids")] private string? Ids { get; set; }
+    [SupplyParameterFromQuery(Name = "boyut")] private string? Boyut { get; set; }
+    [SupplyParameterFromQuery(Name = "genel")] private string? Genel { get; set; }
+
+    private sealed record Etiket(string Url, string KisaUrl, string Ad, string? Kod, string? Yol);
+
+    private readonly List<Etiket> _etiketler = new();
+    private string _temel = "";
+    private bool _buyuk;
+
+    public const int EnFazlaEtiket = 120;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _buyuk = Boyut == "buyuk";
+        var ayar = await Servis.AyarAsync();
+        _temel = TemelAdres(ayar.GenelAdres, HttpContext.Request);
+
+        if (Genel == "1")
+            _etiketler.Add(new Etiket($"{_temel}/hk", KisaYaz($"{_temel}/hk"), "Genel hava kaçak formu", null, "Yeri formda seçin"));
+
+        var idler = (Ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => long.TryParse(s, out var n) ? n : 0).Where(n => n != 0).Distinct().Take(EnFazlaEtiket).ToList();
+        if (idler.Count == 0) return;
+
+        var agac = await Varliklar.AgacAsync(HttpContext.RequestAborted);
+        foreach (var id in idler)
+        {
+            var d = agac.Bul(id);
+            if (d is null) continue;
+            var yol = agac.Yol(id).Where(y => y.Tur != VarlikTuru.Tesis).Select(y => y.Ad).SkipLast(1);
+            var url = $"{_temel}/hk/{id}";
+            _etiketler.Add(new Etiket(url, KisaYaz(url), d.Ad, d.Kod, string.Join(" › ", yol)));
+        }
+    }
+
+    /// <summary>QR'a yazılacak adres: ayardaki genel adres, yoksa isteğin geldiği adres.</summary>
+    public static string TemelAdres(string? genelAdres, HttpRequest istek)
+        => !string.IsNullOrWhiteSpace(genelAdres)
+            ? genelAdres.Trim().TrimEnd('/')
+            : $"{istek.Scheme}://{istek.Host}{istek.PathBase}".TrimEnd('/');
+
+    private static string KisaYaz(string url) => url.Replace("https://", "").Replace("http://", "");
+}

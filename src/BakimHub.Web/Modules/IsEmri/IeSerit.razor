@@ -1,0 +1,34 @@
+@* İş yükü şeridi: her iş tanımı, süresiyle orantılı eğik (slash) bir parça. Modülün akılda kalan öğesi. *@
+
+<div class="ie-serit @(Mini ? "mini" : "")" role="img" aria-label="@Aria">
+    @if (_toplam == 0)
+    {
+        <div class="ie-parca bos" style="flex:1 1 0"></div>
+    }
+    else
+    {
+        @foreach (var p in Parcalar.Where(x => x.Dakika > 0))
+        {
+            <div class="ie-parca @IeGorunum.TurSinifi(p.Tur)" style="flex:@p.Dakika 1 0" title="@($"{p.Etiket} · {IeGorunum.Sure(p.Dakika)}")">
+                @if (!Mini && p.Dakika * 100 / _toplam >= 14)
+                {
+                    <span>@IeGorunum.Sure(p.Dakika)</span>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    public sealed record Parca(int Dakika, string? Tur, string Etiket);
+
+    [Parameter] public IReadOnlyList<Parca> Parcalar { get; set; } = Array.Empty<Parca>();
+
+    [Parameter] public bool Mini { get; set; }
+
+    private int _toplam;
+
+    private string Aria => _toplam == 0 ? "Süre girilmedi" : $"Toplam {IeGorunum.Sure(_toplam)}, {Parcalar.Count(x => x.Dakika > 0)} iş tanımı";
+
+    protected override void OnParametersSet() => _toplam = Parcalar.Sum(x => Math.Max(0, x.Dakika));
+}

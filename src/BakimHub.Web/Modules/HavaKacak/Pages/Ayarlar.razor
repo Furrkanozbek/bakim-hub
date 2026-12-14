@@ -1,0 +1,221 @@
+@page "/hava-kacak/ayarlar"
+@attribute [Authorize(Roles = Roles.Admin)]
+@inject HavaKacakServisi Servis
+@inject HavaKacakVarlikServisi Varliklar
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>Ayarlar · Hava Kaçak</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="py-6">
+    <HkSekmeler Aktif="ayarlar" />
+
+    @if (_fiixHata is not null)
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-4">
+            Fiix listeleri alınamadı: @_fiixHata
+            <MudLink Href="admin/fiix" Class="ml-2">Fiix bağlantısı</MudLink>
+        </MudAlert>
+    }
+
+    @* ---------- Genel ---------- *@
+    <MudPaper Outlined="true" Class="pa-4 mb-4">
+        <MudText Typo="Typo.subtitle1" Class="mb-3"><b>Form</b></MudText>
+        <MudStack Spacing="2">
+            <MudSwitch T="bool" @bind-Value="_m.Aktif" Color="Color.Success" Label="Form bildirim kabul ediyor" />
+            <MudSwitch T="bool" @bind-Value="_m.GirisZorunlu" Color="Color.Primary"
+                       Label="Yalnızca Hub'a giriş yapmış kullanıcılar bildirebilsin" />
+            <MudText Typo="Typo.caption" Class="hub-muted" Style="margin-top:-6px">
+                Kapalıyken QR'ı okutan herkes (ad-soyad yazarak) bildirebilir; gönderim IP başına 10 dakikada 10 bildirimle ve günlük limitle sınırlıdır.
+            </MudText>
+            <div class="d-flex flex-wrap gap-3">
+                <MudNumericField T="int" @bind-Value="_m.GunlukLimit" Label="Günlük en fazla bildirim" Min="1" Max="300"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:220px"
+                                 HelperText="Her bildirim ~3 Fiix API çağrısı" />
+                <MudTextField T="string" @bind-Value="_m.GenelAdres" Label="QR adresi (Hub'ın fabrika ağındaki adresi)"
+                              Placeholder="@_varsayilanAdres" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:320px"
+                              HelperText="Boşsa bu sayfanın adresi kullanılır. Telefonların erişebildiği HTTPS adresi olmalı." />
+            </div>
+        </MudStack>
+    </MudPaper>
+
+    @* ---------- Fiix iş emri ---------- *@
+    <MudPaper Outlined="true" Class="pa-4 mb-4">
+        <MudText Typo="Typo.subtitle1" Class="mb-1"><b>Fiix iş emri</b></MudText>
+        <MudText Typo="Typo.body2" Class="hub-muted mb-3">Boş bırakılan alanlar Fiix'teki adlarından otomatik bulunur.</MudText>
+        @if (_yukleniyor)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+        }
+        <MudStack Spacing="3">
+            <MudSelect T="long?" @bind-Value="_m.BakimTipiId" Label="Bakım tipi" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Clearable="true" AnchorOrigin="Origin.BottomCenter" Placeholder="Otomatik: Düzeltici Bakım">
+                @foreach (var t in _tipler)
+                {
+                    <MudSelectItem T="long?" Value="@t.Id">@t.Ad</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="long?" @bind-Value="_m.DurumId" Label="Yeni iş emrinin durumu" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Clearable="true" AnchorOrigin="Origin.BottomCenter" Placeholder="Otomatik: Requested / Open">
+                @foreach (var d in _durumlar)
+                {
+                    <MudSelectItem T="long?" Value="@d.Id">@d.Ad</MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudText Typo="Typo.body2"><b>Kaçak şiddetine göre öncelik</b> <span class="hub-muted">(boşsa öncelik gönderilmez)</span></MudText>
+            <div class="d-flex flex-wrap gap-3">
+                @OncelikSecimi("Küçük", () => _m.OncelikKucukId, v => _m.OncelikKucukId = v)
+                @OncelikSecimi("Orta", () => _m.OncelikOrtaId, v => _m.OncelikOrtaId = v)
+                @OncelikSecimi("Büyük", () => _m.OncelikBuyukId, v => _m.OncelikBuyukId = v)
+            </div>
+
+            <div class="d-flex align-center gap-2 flex-wrap">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Rule" OnClick="HedefiKontrolEtAsync"
+                           Disabled="_kontrolEdiliyor">Kaydedilmiş ayarla kontrol et</MudButton>
+                @if (_hedefMetni is not null)
+                {
+                    <MudText Typo="Typo.body2">@_hedefMetni</MudText>
+                }
+            </div>
+        </MudStack>
+    </MudPaper>
+
+    @* ---------- Varlıklar ---------- *@
+    <MudPaper Outlined="true" Class="pa-4 mb-4">
+        <MudText Typo="Typo.subtitle1" Class="mb-1"><b>Formda seçilebilecek yerler</b></MudText>
+        <MudText Typo="Typo.body2" Class="hub-muted mb-3">
+            Fiix varlık kategorileri (alt kategoriler dahil). Boşsa lokasyon ve ekipman kategorileri otomatik seçilir; parça ve
+            sarf malzemeleri listelenmez.
+        </MudText>
+        <MudSelect T="long" MultiSelection="true" @bind-SelectedValues="_kategoriler" Label="Varlık kategorileri"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomCenter" MaxHeight="420"
+                   Placeholder="@_otomatikKategoriMetni" Clearable="true"
+                   MultiSelectionTextFunc="@(l => string.Join(", ", l.Select(KategoriAdi)))">
+            @foreach (var k in _tumKategoriler)
+            {
+                <MudSelectItem T="long" Value="@k.Id">@(k.UstId is null ? k.Ad : $"{k.KokAd} › {k.Ad}")</MudSelectItem>
+            }
+        </MudSelect>
+
+        <div class="d-flex align-center gap-3 mt-3 flex-wrap">
+            <MudIcon Icon="@Icons.Material.Filled.AccountTree" Class="hub-muted" />
+            <MudText Typo="Typo.body2">
+                @_varlikDurumu.Sayi.ToString("N0") kayıt · son yenileme @DisplayText.LocalTime(_varlikDurumu.Zaman == DateTime.MinValue ? null : _varlikDurumu.Zaman)
+                <span class="hub-muted">(otomatik: @((int)HavaKacakVarlikServisi.YenilemeAraligi.TotalHours) saatte bir)</span>
+            </MudText>
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Sync" OnClick="VarliklariYenileAsync"
+                       Disabled="_varlikYenileniyor">@(_varlikYenileniyor ? "Fiix'ten okunuyor…" : "Şimdi yenile")</MudButton>
+        </div>
+        @if (_varlikDurumu.Hata is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Text" Dense="true" Class="mt-2">Son yenileme hatası: @_varlikDurumu.Hata</MudAlert>
+        }
+    </MudPaper>
+
+    <div class="d-flex gap-2">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="KaydetAsync" Disabled="_kaydediliyor">
+            Kaydet
+        </MudButton>
+        @if (_m.UpdatedAt is not null)
+        {
+            <MudText Typo="Typo.caption" Class="hub-muted align-self-center">Son değişiklik: @DisplayText.LocalTime(_m.UpdatedAt) · @_m.UpdatedBy</MudText>
+        }
+    </div>
+</MudContainer>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private HavaKacakAyari _m = new();
+    private List<FiixSecenek> _tipler = new(), _durumlar = new(), _oncelikler = new();
+    private List<VarlikKategorisi> _tumKategoriler = new();
+    private IEnumerable<long> _kategoriler = new HashSet<long>();
+    private VarlikAgaciDurumu _varlikDurumu = new(0, null, null, false);
+    private string? _fiixHata, _hedefMetni;
+    private string _otomatikKategoriMetni = "Otomatik";
+    private string _varsayilanAdres = "";
+    private bool _yukleniyor, _kaydediliyor, _kontrolEdiliyor, _varlikYenileniyor;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _m = await Servis.AyarAsync();
+        _varsayilanAdres = Nav.BaseUri.TrimEnd('/');
+        _kategoriler = (_m.KategoriIdleri ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => long.TryParse(s, out var n) ? n : 0).Where(n => n != 0).ToHashSet();
+        _varlikDurumu = Varliklar.Durum;
+
+        _yukleniyor = true;
+        try
+        {
+            _tipler = await Servis.BakimTipleriAsync();
+            _durumlar = await Servis.DurumlarAsync();
+            _oncelikler = await Servis.OnceliklerAsync();
+            _tumKategoriler = await Varliklar.KategorilerAsync();
+            var oto = _tumKategoriler.Where(k => k.VarsayilanSecili && k.UstId is null).Select(k => k.Ad).ToList();
+            _otomatikKategoriMetni = oto.Count == 0 ? "Otomatik" : "Otomatik: " + string.Join(", ", oto);
+        }
+        catch (Exception ex) when (ex is FiixApiException or HttpRequestException or TaskCanceledException)
+        {
+            _fiixHata = ex.Message;
+        }
+        finally { _yukleniyor = false; }
+    }
+
+    private string KategoriAdi(string? id)
+        => long.TryParse(id, out var n) ? _tumKategoriler.FirstOrDefault(k => k.Id == n)?.Ad ?? id! : id ?? "";
+
+    private RenderFragment OncelikSecimi(string ad, Func<long?> al, Action<long?> ver) => __builder =>
+    {
+        <MudSelect T="long?" Value="@al()" ValueChanged="@(v => ver(v))" Label="@ad" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Clearable="true" AnchorOrigin="Origin.BottomCenter" Style="min-width:180px;max-width:220px">
+            @foreach (var p in _oncelikler)
+            {
+                <MudSelectItem T="long?" Value="@p.Id">@p.Ad</MudSelectItem>
+            }
+        </MudSelect>
+    };
+
+    private async Task KaydetAsync()
+    {
+        _kaydediliyor = true;
+        try
+        {
+            _m.KategoriIdleri = string.Join(",", _kategoriler.OrderBy(x => x));
+            var kullanici = (await AuthState).User.Identity?.Name;
+            await Servis.AyarKaydetAsync(_m, kullanici);
+            _m = await Servis.AyarAsync();
+            Snackbar.Add("Ayarlar kaydedildi.", Severity.Success);
+        }
+        finally { _kaydediliyor = false; }
+    }
+
+    private async Task HedefiKontrolEtAsync()
+    {
+        _kontrolEdiliyor = true;
+        try
+        {
+            var h = await Servis.FiixHedefiAsync(await Servis.AyarAsync());
+            _hedefMetni = $"Hazır: iş emirleri \"{h.BakimTipi.Ad}\" tipinde, \"{h.Durum.Ad}\" durumunda açılacak.";
+        }
+        catch (Exception ex) when (ex is FiixApiException or HttpRequestException or TaskCanceledException)
+        {
+            _hedefMetni = "Hata: " + ex.Message;
+        }
+        finally { _kontrolEdiliyor = false; }
+    }
+
+    private async Task VarliklariYenileAsync()
+    {
+        _varlikYenileniyor = true;
+        StateHasChanged();
+        try
+        {
+            _varlikDurumu = await Varliklar.YenileAsync();
+            if (_varlikDurumu.Hata is null)
+                Snackbar.Add($"{_varlikDurumu.Sayi:N0} varlık Fiix'ten okundu.", Severity.Success);
+        }
+        finally { _varlikYenileniyor = false; }
+    }
+}

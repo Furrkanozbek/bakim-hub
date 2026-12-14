@@ -1,0 +1,114 @@
+@page "/Account/Login"
+@using System.ComponentModel.DataAnnotations
+@inject SignInManager<AppUser> SignInManager
+@inject UserManager<AppUser> UserManager
+@inject AuditService Audit
+@inject NavigationManager Navigation
+
+<PageTitle>Giriş · Bakım Uygulamaları</PageTitle>
+
+<section class="auth-card">
+    <img src="img/prometeon-logo.png" alt="Prometeon" class="auth-logo logo-acik" />
+    <img src="img/prometeon-logo-white.png" alt="Prometeon" class="auth-logo logo-koyu" />
+
+    <h1 class="auth-title">Bakım Uygulamaları</h1>
+    <p class="auth-sub">Tek hesapla tüm bakım uygulamalarına erişin.</p>
+
+    @if (_error is not null)
+    {
+        <div class="auth-error" role="alert">@_error</div>
+    }
+
+    <EditForm Model="Input" method="post" OnValidSubmit="LoginAsync" FormName="login" class="auth-form">
+        <DataAnnotationsValidator />
+
+        <label for="username">Kullanıcı adı</label>
+        <InputText id="username" @bind-Value="Input.UserName" class="auth-input" autocomplete="username" autofocus />
+        <ValidationMessage For="() => Input.UserName" class="auth-val" />
+
+        <label for="password">Şifre</label>
+        <InputText id="password" type="password" @bind-Value="Input.Password" class="auth-input" autocomplete="current-password" />
+        <ValidationMessage For="() => Input.Password" class="auth-val" />
+
+        <label class="auth-check">
+            <InputCheckbox @bind-Value="Input.RememberMe" /> Bu bilgisayarda oturumumu açık tut
+        </label>
+
+        <button type="submit" class="auth-btn">Giriş yap</button>
+    </EditForm>
+
+    <p class="auth-help">Şifrenizi unuttuysanız sistem yöneticinize başvurun.</p>
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm] private LoginInput Input { get; set; } = new();
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private string? _error;
+
+    private async Task LoginAsync()
+    {
+        var userName = Input.UserName.Trim();
+        var user = await UserManager.FindByNameAsync(userName);
+
+        if (user is null || !user.IsActive)
+        {
+            _error = "Kullanıcı adı veya şifre hatalı.";
+            await Audit.LogHttpAsync(AuditAction.LoginFailed, HttpContext, success: false,
+                details: user is null ? "Kullanıcı bulunamadı" : "Pasif hesap",
+                userIdOverride: user?.Id, userNameOverride: userName);
+            return;
+        }
+
+        var result = await SignInManager.PasswordSignInAsync(user, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+
+        if (result.Succeeded)
+        {
+            user.LastLoginAt = DateTime.UtcNow;
+            await UserManager.UpdateAsync(user);
+            await Audit.LogHttpAsync(AuditAction.LoginSuccess, HttpContext,
+                userIdOverride: user.Id, userNameOverride: user.UserName);
+            // Statik render'da NavigateTo, framework tarafından HTTP yönlendirmesine çevrilir.
+            Navigation.NavigateTo(SafeReturnUrl());
+            return;
+        }
+
+        if (result.IsLockedOut)
+        {
+            _error = "Çok fazla hatalı deneme yapıldı. Hesabınız 15 dakika kilitlendi.";
+            await Audit.LogHttpAsync(AuditAction.LoginLockedOut, HttpContext, success: false,
+                userIdOverride: user.Id, userNameOverride: user.UserName);
+            return;
+        }
+
+        _error = "Kullanıcı adı veya şifre hatalı.";
+        await Audit.LogHttpAsync(AuditAction.LoginFailed, HttpContext, success: false, details: "Hatalı şifre",
+            userIdOverride: user.Id, userNameOverride: user.UserName);
+    }
+
+    /// <summary>Açık yönlendirme (open redirect) saldırılarına karşı sadece yerel adreslere izin ver.</summary>
+    private string SafeReturnUrl()
+    {
+        var url = ReturnUrl;
+        if (string.IsNullOrWhiteSpace(url)) return "/";
+        if (!url.StartsWith('/')) url = "/" + url;
+        if (url.StartsWith("//") || url.StartsWith("/\\") || url.StartsWith("/Account", StringComparison.OrdinalIgnoreCase))
+            return "/";
+        return url;
+    }
+
+    private sealed class LoginInput
+    {
+        [Required(ErrorMessage = "Kullanıcı adı zorunlu.")]
+        public string UserName { get; set; } = "";
+
+        [Required(ErrorMessage = "Şifre zorunlu.")]
+        [DataType(DataType.Password)]
+        public string Password { get; set; } = "";
+
+        public bool RememberMe { get; set; }
+    }
+}

@@ -1,0 +1,99 @@
+@page "/"
+@inject AppCatalogService Catalog
+
+<PageTitle>Ana Sayfa · Bakım Uygulamaları</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+    <header class="hub-baslik">
+        <div class="hub-baslik-ust">Merhaba, @IlkAd</div>
+        <h1>Bakım uygulamaları</h1>
+        <p>Yetkili olduğunuz uygulamalar aşağıda. Tek tıkla, tekrar şifre girmeden açabilirsiniz.</p>
+        <span class="hub-slash" aria-hidden="true"></span>
+    </header>
+
+    @if (_apps is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_apps.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            Henüz size atanmış bir uygulama yok. Erişim için sistem yöneticinizle iletişime geçin.
+        </MudAlert>
+    }
+    else
+    {
+        var moduller = _apps.Where(a => a.IntegrationType == IntegrationType.HubModule).ToList();
+        var digerleri = _apps.Where(a => a.IntegrationType != IntegrationType.HubModule).ToList();
+
+        <div class="hub-ozet">
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@_apps.Count</div>
+                <div class="hub-ozet-etiket">Erişebildiğiniz uygulama</div>
+            </div>
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@moduller.Count</div>
+                <div class="hub-ozet-etiket">Hub içinde çalışan</div>
+            </div>
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@digerleri.Count</div>
+                <div class="hub-ozet-etiket">Bağlı uygulama</div>
+            </div>
+        </div>
+
+        @if (moduller.Count > 0)
+        {
+            <h2 class="hub-grup-baslik">Hub modülleri</h2>
+            <div class="hub-app-grid mb-6">
+                @foreach (var app in moduller) { @Kart(app) }
+            </div>
+        }
+        @if (digerleri.Count > 0)
+        {
+            <h2 class="hub-grup-baslik">Bağlı uygulamalar</h2>
+            <div class="hub-app-grid">
+                @foreach (var app in digerleri) { @Kart(app) }
+            </div>
+        }
+    }
+</MudContainer>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private List<HubApplication>? _apps;
+    private string _name = "";
+
+    private string IlkAd => string.IsNullOrWhiteSpace(_name) ? "" : _name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        _name = user.GetDisplayName();
+        var userId = user.GetUserId();
+        _apps = userId is null ? new() : await Catalog.GetUserAppsAsync(userId);
+    }
+
+    private RenderFragment Kart(HubApplication app) => __builder =>
+    {
+        var modul = app.IntegrationType == IntegrationType.HubModule;
+        var newTab = !modul && app.OpenMode == OpenMode.NewTab;
+        <a class="hub-app-card" href="@(modul ? app.Url.TrimStart('/') : newTab ? $"launch/{app.Id}" : $"app/{app.Id}")"
+           target="@(newTab ? "_blank" : null)">
+            <AppIcon Icon="@app.Icon" Size="44" />
+            <div class="hub-app-card-body">
+                <div class="hub-app-card-title">
+                    @app.Name
+                    @if (newTab)
+                    {
+                        <MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" Class="hub-muted" />
+                    }
+                </div>
+                @if (!string.IsNullOrWhiteSpace(app.Description))
+                {
+                    <div class="hub-app-card-desc">@app.Description</div>
+                }
+            </div>
+        </a>
+    };
+}

@@ -1,0 +1,284 @@
+@page "/is-emri/ayarlar"
+@page "/is-emri/alanlar"
+@attribute [Authorize(Roles = Roles.Admin)]
+@inject FiixIsEmriServisi Servis
+@inject FiixCeviriServisi Ceviri
+@inject AuditService Audit
+@inject ISnackbar Snackbar
+
+<PageTitle>Ayarlar · Fiix İş Emri</PageTitle>
+
+<div class="ie-modul">
+<MudContainer MaxWidth="MaxWidth.Large" Class="pb-2">
+    <IeSekmeler Aktif="ayarlar" Aciklama="Ekrandaki Türkçe adlar, muayene sonuç adları ve Fiix alan kontrolü. Fiix'teki kayıtlar değişmez." />
+
+    @if (_hata is not null)
+    {
+        <div class="ie-bant olumsuz">
+            <MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" Class="ie-bant-ikon" />
+            <div>@_hata</div>
+        </div>
+    }
+    @if (_calisiyor)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+    }
+
+    <MudGrid Spacing="4">
+        @* ---------- Türkçe adlar ---------- *@
+        <MudItem xs="12">
+            <section class="ie-bolum">
+                <div class="ie-bolum-baslik">
+                    <h2>Türkçe adlar</h2>
+                    <small style="flex:1">Yalnızca Hub ekranında ve Excel şablonunda görünür; Fiix'e kaydın kendisi gider.</small>
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Sync"
+                               OnClick="ListeleriYenileAsync" Disabled="_calisiyor">Fiix'ten yenile</MudButton>
+                </div>
+
+                @if (_l is not null)
+                {
+                    <div class="ie-sekme-ic" role="tablist">
+                        <button type="button" class="@(_liste == "tip" ? "aktif" : "")" @onclick="@(() => _liste = "tip")">Bakım tipleri (@_l.BakimTipleri.Count)</button>
+                        <button type="button" class="@(_liste == "oncelik" ? "aktif" : "")" @onclick="@(() => _liste = "oncelik")">Öncelikler (@_l.Oncelikler.Count)</button>
+                        <button type="button" class="@(_liste == "durum" ? "aktif" : "")" @onclick="@(() => _liste = "durum")">Durumlar (@_l.Durumlar.Count)</button>
+                    </div>
+                    @CeviriTablosu(_liste switch { "oncelik" => _l.Oncelikler, "durum" => _l.Durumlar, _ => _l.BakimTipleri })
+                }
+            </section>
+        </MudItem>
+
+        @* ---------- Muayene sonuç adları ---------- *@
+        <MudItem xs="12" md="6">
+            <section class="ie-bolum">
+                <div class="ie-bolum-baslik">
+                    <h2>Muayene sonuç adları</h2>
+                    <small>Pass / Fail yerine</small>
+                </div>
+                <MudStack Spacing="3">
+                    <MudTextField T="string" @bind-Value="_gecti" Label="Geçti (PASS)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField T="string" @bind-Value="_kaldi" Label="Kaldı (FAIL)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField T="string" @bind-Value="_uygulanamaz" Label="Uygulanamaz (N/A, Fiix'te açıksa)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <div class="ie-metin-2" style="font-size:.82rem">
+                        Hub yalnızca kendi açtığı yeni muayene görevlerinin sonuç adlarını yazar. Fiix'teki mevcut iş emirlerine ve genel ayarlara dokunulmaz.
+                    </div>
+                </MudStack>
+            </section>
+        </MudItem>
+
+        @* ---------- Fiix alan kontrolü ---------- *@
+        <MudItem xs="12" md="6">
+            <section class="ie-bolum">
+                <div class="ie-bolum-baslik">
+                    <h2>Fiix alan kontrolü</h2>
+                    <small style="flex:1">Bu Fiix'teki karşılıklar</small>
+                    <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" OnClick="AlanlariKontrolEtAsync" Disabled="_calisiyor"
+                                   title="Yeniden kontrol et" />
+                </div>
+                <table class="ie-kv">
+                    <tbody>
+                        <tr>
+                            <td>Görev tahmini süresi</td>
+                            <td>
+                                @if (_alanlar?.GorevSure is string g)
+                                {
+                                    <span class="ie-durum olumlu"><code>@g</code></span>
+                                }
+                                else
+                                {
+                                    <span class="ie-durum olumsuz">Bulunamadı, süre yazılmaz</span>
+                                }
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>İş emri tahmini süresi</td>
+                            <td>
+                                @if (_alanlar?.IsEmriSure is string a)
+                                {
+                                    <span class="ie-durum olumlu"><code>@a</code></span>
+                                }
+                                else
+                                {
+                                    <span class="ie-durum">Ayrı alan yok, Fiix görevlerden toplar</span>
+                                }
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>Görev türleri</td>
+                            <td>
+                                @foreach (var t in Servis.Ayar.EtkinGorevTurleri)
+                                {
+                                    <div><span class="ie-durum @IeGorunum.TurSinifi(t.Ad)" style="font-weight:400">@t.Ad = @t.Deger</span></div>
+                                }
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>Muayene türü</td>
+                            <td>@Servis.Ayar.MuayeneTurDegeri <span class="ie-soluk">(Fiix'ten doğrulandı)</span></td>
+                        </tr>
+                        <tr>
+                            <td>Kullanıcılar</td>
+                            <td>@(_l?.Kullanicilar.Count ?? 0) kişi</td>
+                        </tr>
+                        <tr>
+                            <td>Ekipman ağacı</td>
+                            <td>@Servis.AgacDurumu.Sayi.ToString("N0") kayıt <span class="ie-soluk">(kategoriler: Hava kaçak → Ayarlar)</span></td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Search"
+                           OnClick="TurleriOkuAsync" Disabled="_calisiyor" Class="mt-3">Fiix'teki görev türlerini oku</MudButton>
+                @if (_turler is not null)
+                {
+                    <table class="ie-ayar-tablo" style="margin-top:6px">
+                        <thead><tr><th>Değer</th><th>Adet</th><th>Ayardaki ad</th><th>Örnek</th></tr></thead>
+                        <tbody>
+                            @foreach (var t in _turler)
+                            {
+                                <tr>
+                                    <td><b>@t.Deger</b></td>
+                                    <td>@t.Adet</td>
+                                    <td>@(t.AyardakiAd ?? "—")</td>
+                                    <td class="ie-soluk" style="font-size:.8rem">@IeGorunum.Kisa(t.OrnekAciklama, 50)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                @if (_alanlar is not null)
+                {
+                    <details style="margin-top:12px">
+                        <summary class="ie-metin-2" style="cursor:pointer;font-size:.84rem">Teknik ayrıntı</summary>
+                        @foreach (var n in _alanlar.Notlar)
+                        {
+                            <div style="font-size:.78rem;font-family:Consolas,monospace">@n</div>
+                        }
+                    </details>
+                }
+            </section>
+        </MudItem>
+    </MudGrid>
+
+    <div class="ie-cubuk">
+        <div class="ie-metin-2" style="font-size:.86rem">
+            @(Ceviri.Ayar.UpdatedAt is null ? "Henüz kaydedilmedi; yerleşik Türkçe adlar kullanılıyor." : $"Son değişiklik: {DisplayText.LocalTime(Ceviri.Ayar.UpdatedAt)} · {Ceviri.Ayar.UpdatedBy}")
+        </div>
+        <div class="ie-cubuk-sag">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" StartIcon="@Icons.Material.Outlined.Save"
+                       OnClick="KaydetAsync" Disabled="_calisiyor">Kaydet</MudButton>
+        </div>
+    </div>
+</MudContainer>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private IsEmriListeleri? _l;
+    private FiixIsEmriAlanlari? _alanlar;
+    private List<GorevTuruOrnegi>? _turler;
+    private Dictionary<string, string> _ceviriler = new(StringComparer.OrdinalIgnoreCase);
+    private string _gecti = "", _kaldi = "", _uygulanamaz = "";
+    private string? _hata;
+    private bool _calisiyor;
+    private string _liste = "tip";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var a = Ceviri.Ayar;
+        _ceviriler = new Dictionary<string, string>(a.Ceviriler, StringComparer.OrdinalIgnoreCase);
+        _gecti = a.MuayeneGecti;
+        _kaldi = a.MuayeneKaldi;
+        _uygulanamaz = a.MuayeneUygulanamaz;
+
+        await Calistir(async () =>
+        {
+            _l = await Servis.ListelerAsync();
+            await Servis.AgacAsync();
+            _alanlar = await Servis.AlanlarAsync();
+        });
+    }
+
+    private RenderFragment CeviriTablosu(List<FiixDeger> liste) => __builder =>
+    {
+        <table class="ie-ayar-tablo">
+            <thead>
+                <tr>
+                    <th style="width:38%">Fiix'teki ad (değişmez)</th>
+                    <th>Ekranda görünen</th>
+                    <th style="width:130px">Kaynak</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var d in liste)
+                {
+                    var orijinal = d.Orijinal;
+                    var oneri = FiixCeviriServisi.Oneri(orijinal);
+                    var elle = _ceviriler.TryGetValue(orijinal, out var e) && !string.IsNullOrWhiteSpace(e);
+                    <tr>
+                        <td><code>@orijinal</code></td>
+                        <td>
+                            <MudTextField T="string" Value="@(_ceviriler.GetValueOrDefault(orijinal))"
+                                          ValueChanged="@(v => _ceviriler[orijinal] = v ?? "")"
+                                          Placeholder="@(oneri ?? orijinal)" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                        </td>
+                        <td>
+                            @if (elle)
+                            {
+                                <span class="ie-durum tur-genel">Elle</span>
+                            }
+                            else if (oneri is not null)
+                            {
+                                <span class="ie-durum olumlu">Otomatik</span>
+                            }
+                            else
+                            {
+                                <span class="ie-durum ie-soluk">Aynen</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    };
+
+    private async Task KaydetAsync()
+    {
+        var kullanici = (await AuthState).User.Identity?.Name;
+        await Calistir(async () =>
+        {
+            await Ceviri.KaydetAsync(new IsEmriYerelAyarlari
+            {
+                Ceviriler = _ceviriler,
+                MuayeneGecti = _gecti,
+                MuayeneKaldi = _kaldi,
+                MuayeneUygulanamaz = _uygulanamaz
+            }, kullanici);
+            _l = await Servis.ListelerAsync();
+            await Audit.LogAsync(AuditAction.IntegrationSettingsUpdated, null, kullanici, details: "Fiix iş emri: Türkçe adlar / muayene sonuç adları güncellendi");
+            Snackbar.Add("Ayarlar kaydedildi.", Severity.Success);
+        });
+    }
+
+    private Task ListeleriYenileAsync() => Calistir(async () => _l = await Servis.ListelerAsync(yenile: true));
+
+    private Task AlanlariKontrolEtAsync() => Calistir(async () =>
+    {
+        _alanlar = await Servis.AlanlarAsync(yenile: true);
+        Snackbar.Add("Fiix alanları yeniden kontrol edildi.", Severity.Info);
+    });
+
+    private Task TurleriOkuAsync() => Calistir(async () => _turler = await Servis.GorevTuruOrnekleriAsync());
+
+    private async Task Calistir(Func<Task> is_)
+    {
+        _calisiyor = true;
+        _hata = null;
+        try { await is_(); }
+        catch (Exception ex) when (ex is FiixApiException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or IOException)
+        {
+            _hata = ex is IOException ? $"Ayar dosyası yazılamadı: {ex.Message}" : FiixIsEmriServisi.Aciklama(ex);
+        }
+        finally { _calisiyor = false; }
+    }
+}

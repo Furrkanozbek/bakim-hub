@@ -1,0 +1,46 @@
+@* Fiix İş Emri modülünün başlığı + sekmeleri (Prometeon: beyaz zemin, mavi başlık, slash). *@
+
+<header class="ie-baslik">
+    <div class="ie-slash" aria-hidden="true"></div>
+    <div class="ie-baslik-ust">
+        <div style="flex:1;min-width:240px">
+            @if (!string.IsNullOrEmpty(_ad))
+            {
+                <div class="ie-merhaba">Merhaba, @_ad</div>
+            }
+            <h1>Fiix İş Emri</h1>
+            <p>@Aciklama</p>
+        </div>
+        <MudButton Href="is-emri/sablon.xlsx" Variant="Variant.Outlined" Color="Color.Primary" download="Fiix-Toplu-Is-Emri-Sablonu.xlsx"
+                   StartIcon="@Icons.Material.Outlined.FileDownload">Excel şablonu</MudButton>
+    </div>
+    <nav class="ie-sekmeler" role="tablist">
+        <a href="is-emri" class="ie-sekme @(Aktif == "yeni" ? "aktif" : "")" role="tab" aria-selected="@(Aktif == "yeni")">
+            <MudIcon Icon="@Icons.Material.Outlined.AddTask" /> Yeni iş emri
+        </a>
+        <a href="is-emri/toplu" class="ie-sekme @(Aktif == "toplu" ? "aktif" : "")" role="tab" aria-selected="@(Aktif == "toplu")">
+            <MudIcon Icon="@Icons.Material.Outlined.UploadFile" /> Excel ile toplu
+        </a>
+        <AuthorizeView Roles="@Roles.Admin">
+            <a href="is-emri/ayarlar" class="ie-sekme @(Aktif == "ayarlar" ? "aktif" : "")" role="tab" aria-selected="@(Aktif == "ayarlar")">
+                <MudIcon Icon="@Icons.Material.Outlined.Tune" /> Ayarlar
+            </a>
+        </AuthorizeView>
+    </nav>
+</header>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    [Parameter] public string Aktif { get; set; } = "yeni";
+
+    [Parameter] public string Aciklama { get; set; } = "Fiix'te iş emri ve iş tanımları açın; tek tek ya da Excel ile toplu.";
+
+    private string? _ad;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is null) return;
+        _ad = IeGorunum.IlkAd((await AuthState).User.GetDisplayName());
+    }
+}

@@ -1,0 +1,26 @@
+# Derleme çıktıları
+bin/
+obj/
+[Tt]est[Rr]esult*/
+
+# IDE / işletim sistemi
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.swp
+.DS_Store
+Thumbs.db
+
+# Yerel ayarlar ve gizli bilgiler (şifreler user-secrets'ta tutulur)
+appsettings.*.local.json
+*.pfx
+.env
+
+# Yerel veritabanları ve yedekler
+App_Data/
+*.db
+*.db-shm
+*.db-wal
+*.db.temizlik-oncesi-*

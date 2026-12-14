@@ -1,0 +1,21 @@
+@inherits LayoutComponentBase
+@layout BakimHub.Web.Components.Layout.MainLayout
+@using MudBlazor
+@* BY Olumsuzluk Takip modülü: Hub'ın ana yerleşimi içinde, orijinal uygulamanın menüsü üstte sekme olarak. *@
+
+<div class="by-modul">
+    <nav class="by-sekmeler">
+        <span class="by-marka"><span class="marka-isaret">BY</span> Olumsuzluk takip</span>
+        <NavLink class="by-sekme" href="by" Match="NavLinkMatch.All"><MudIcon Icon="@Icons.Material.Outlined.SpaceDashboard" /> Pano</NavLink>
+        <NavLink class="by-sekme" href="by/olumsuzluklar"><MudIcon Icon="@Icons.Material.Outlined.ListAlt" /> Olumsuzluklar</NavLink>
+        <NavLink class="by-sekme" href="by/olumsuzluk/yeni"><MudIcon Icon="@Icons.Material.Outlined.Add" /> Yeni kayıt</NavLink>
+        <NavLink class="by-sekme" href="by/fiix"><MudIcon Icon="@Icons.Material.Outlined.Sync" /> Fiix senkron</NavLink>
+        <NavLink class="by-sekme" href="by/bakim-listesine-ekle"><MudIcon Icon="@Icons.Material.Outlined.PlaylistAdd" /> Bakım listesine ekle</NavLink>
+        <NavLink class="by-sekme" href="by/ice-aktar"><MudIcon Icon="@Icons.Material.Outlined.FileUpload" /> İçe aktar (dosya)</NavLink>
+        <NavLink class="by-sekme" href="by/model"><MudIcon Icon="@Icons.Material.Outlined.Psychology" /> YZ modeli</NavLink>
+        <NavLink class="by-sekme" href="by/tanimlar"><MudIcon Icon="@Icons.Material.Outlined.Settings" /> Tanımlar</NavLink>
+    </nav>
+    <div class="icerik">
+        @Body
+    </div>
+</div>

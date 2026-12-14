@@ -1,0 +1,241 @@
+@page "/by/bakim-listesine-ekle"
+@inject BakimListesiServisi Liste
+@inject OlumsuzlukServisi Servis
+@inject OutlookIzleyici Outlook
+
+<PageTitle>Bakım listesine ekle · BY Olumsuzluk Takip</PageTitle>
+
+<div class="sayfa-baslik">
+    <div>
+        <h1>Bakım listesine ekle</h1>
+        <p>Sistemdeki açık olumsuzluklar <b>BY - BAKIM TAKİP LİSTESİ.xlsx → Bakım</b> sayfasının sonuna eklenir.</p>
+    </div>
+    <div class="araclar">
+        <button class="btn" @onclick="Eslestir" disabled="@_calisiyor">↻ Excel'i oku ve eşleştir</button>
+        <button class="btn birincil" @onclick="Yaz" disabled="@(_calisiyor || _secili.Count == 0 || !Liste.DosyaVar)">
+            @if (_calisiyor) { <span class="donme"></span> } else { <span>⇲</span> }
+            Seçilenleri ekle (@_secili.Count)
+        </button>
+    </div>
+</div>
+
+@foreach (var m in _mesajlar)
+{
+    <div class="mesaj @(m.Basarili ? "basari" : "hata")">@m.Mesaj</div>
+}
+
+<div class="kart">
+    <div class="izgara izgara-2">
+        <div>
+            <p>Dosya: <span class="kod">@(Liste.DosyaYolu ?? "— (appsettings.json → BYTakip → BakimTakipDosyasi)")</span>
+                @if (Liste.DosyaVar)
+                {
+                    <span class="rozet oncelik-4">bulundu</span>
+                }
+                else
+                {
+                    <span class="rozet oncelik-1">bulunamadı</span>
+                }
+            </p>
+            <p class="kucuk-yazi">
+                Eklemeden önce Excel okunur: Excel'e elle yazılmış aynı arıza varsa kayıt onunla birleşir ve tekrar yazılmaz.
+                Dosya Excel'de açıksa hiçbir şey yazılmaz. Her eklemeden önce dosyanın yedeği alınır (App_Data\excel-yedek).
+                Eklenen kayıt sistemde "Bakım No …" olur ve bir daha eklenmez.
+            </p>
+        </div>
+        <div>
+            <p style="margin-top:0"><b>Sorumlu (Beyaz Yaka)</b> — disipline (Tip) göre:</p>
+            <ul class="kucuk-yazi" style="margin:4px 0 6px 18px; padding:0">
+                @foreach (var kv in Liste.Sorumlular)
+                {
+                    <li>@kv.Key → @kv.Value</li>
+                }
+            </ul>
+            <p class="kucuk-yazi">Sorumlu Mavi Yaka, kişi sayısı, süre, termin ve not boş bırakılır. Öncelik: onaylı öncelik, yoksa YZ önerisi.</p>
+            <p style="margin-bottom:0"><b>Otomatik ekleme</b>:
+                @if (Liste.OtomatikAcik)
+                {
+                    <span class="rozet oncelik-4">açık</span>
+                    <span class="kucuk-yazi"> — "By veriler" klasörüne yeni rapor gelince kesin yeni olanlar eklenir; uyarılı olanlar burada onay bekler.
+                        Eklenmesini hiç istemediğiniz kaydı İptal edin.</span>
+                }
+                else
+                {
+                    <span class="rozet">kapalı</span>
+                }
+            </p>
+            <p style="margin-bottom:0"><b>Outlook</b>:
+                @if (Outlook.Aktif)
+                {
+                    <span class="rozet @(Outlook.SonKontrol is null || Outlook.SonKontrolBasarili ? "oncelik-4" : "oncelik-1")">
+                        @(Outlook.SonKontrol is null ? "bekliyor" : Outlook.SonKontrolBasarili ? "bağlı" : "hata")
+                    </span>
+                    <span class="kucuk-yazi"> — @Outlook.KlasorAdi, konu "@Outlook.KonuFiltresi"</span>
+                    <button class="btn kucuk" style="margin-left:8px" @onclick="OutlookKontrol" disabled="@_calisiyor">Şimdi kontrol et</button>
+                }
+                else
+                {
+                    <span class="rozet">kapalı</span>
+                }
+            </p>
+            @if (Outlook.SonKontrol is { } ok)
+            {
+                <p class="kucuk-yazi" style="margin:2px 0">Son kontrol @ok.ToString("dd.MM.yyyy HH:mm"): @Outlook.SonMesaj</p>
+            }
+            @if (Liste.OtomatikSonZaman is { } z)
+            {
+                <p class="kucuk-yazi">Son otomatik çalışma @z.ToString("dd.MM.yyyy HH:mm"): @Liste.OtomatikSonMesaj</p>
+            }
+        </div>
+    </div>
+</div>
+
+<div class="kart">
+    @if (_adaylar is null)
+    {
+        <p><span class="donme"></span> Yükleniyor…</p>
+    }
+    else if (_adaylar.Count == 0)
+    {
+        <p class="soluk">Bakım listesine eklenecek açık olumsuzluk yok.</p>
+    }
+    else
+    {
+        <div style="display:flex; gap:12px; align-items:center; margin-bottom:10px">
+            <b>@_adaylar.Count aday</b>
+            <button class="btn kucuk" @onclick="TumunuSec">Tümünü seç</button>
+            <button class="btn kucuk" @onclick="VarsayilaniSec">Olası tekrarlar hariç</button>
+            <button class="btn kucuk" @onclick="() => _secili.Clear()">Seçimi kaldır</button>
+        </div>
+        <div class="tablo-kap">
+            <table class="tablo">
+                <thead>
+                    <tr>
+                        <th class="dar"></th>
+                        <th>Makina</th>
+                        <th>Tespit</th>
+                        <th>Tip</th>
+                        <th>İş adı / açıklama</th>
+                        <th>Öncelik</th>
+                        <th>Sorumlu (Beyaz Yaka)</th>
+                        <th>Not</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var a in _adaylar)
+                    {
+                        var o = a.Kayit;
+                        <tr>
+                            <td class="dar">
+                                <input type="checkbox" checked="@_secili.Contains(o.Id)" @onchange="e => Sec(o.Id, e.Value is true)" />
+                            </td>
+                            <td class="dar"><b>@o.Makina</b></td>
+                            <td class="dar">@(o.TespitTarihi?.ToString("dd.MM.yyyy"))</td>
+                            <td class="dar">@o.Disiplin</td>
+                            <td>
+                                <a class="is-adi" href="@($"by/olumsuzluk/{o.Id}")">@o.IsAdi</a>
+                                @if (!string.IsNullOrWhiteSpace(o.Aciklama))
+                                {
+                                    <div class="alt-metin">@o.Aciklama</div>
+                                }
+                            </td>
+                            <td class="dar"><OncelikRozeti Seviye="o.Oncelik ?? o.YzOncelik" /></td>
+                            <td class="dar">@(a.BeyazYaka ?? "—")</td>
+                            <td>
+                                @if (a.Uyari is not null)
+                                {
+                                    <span class="rozet uyari">@a.Uyari</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<BakimListesiAdayi>? _adaylar;
+    private readonly HashSet<int> _secili = new();
+    private readonly List<BakimListesiSonucu> _mesajlar = new();
+    private bool _calisiyor;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Yukle(varsayilanSecim: true);
+    }
+
+    private async Task Yukle(bool varsayilanSecim)
+    {
+        _adaylar = await Liste.AdaylarAsync();
+        var mevcut = _adaylar.Select(a => a.Kayit.Id).ToHashSet();
+        _secili.RemoveWhere(id => !mevcut.Contains(id));
+        if (varsayilanSecim) VarsayilaniSec();
+    }
+
+    private void Sec(int id, bool secili)
+    {
+        if (secili) _secili.Add(id); else _secili.Remove(id);
+    }
+
+    private void TumunuSec()
+    {
+        foreach (var a in _adaylar ?? new()) _secili.Add(a.Kayit.Id);
+    }
+
+    private void VarsayilaniSec()
+    {
+        _secili.Clear();
+        foreach (var a in _adaylar ?? new())
+            if (a.Varsayilan) _secili.Add(a.Kayit.Id);
+    }
+
+    private async Task Eslestir()
+    {
+        _calisiyor = true;
+        _mesajlar.Clear();
+        try
+        {
+            _mesajlar.Add(await Liste.ExcelIleEslestirAsync());
+            await Yukle(varsayilanSecim: true);
+        }
+        finally
+        {
+            _calisiyor = false;
+            Servis.DegistiBildir();
+        }
+    }
+
+    private async Task OutlookKontrol()
+    {
+        _calisiyor = true;
+        _mesajlar.Clear();
+        try
+        {
+            var yeni = await Outlook.KontrolEtAsync();
+            _mesajlar.Add(new BakimListesiSonucu(Outlook.SonKontrolBasarili, Outlook.SonMesaj ?? "",
+                yeni));
+        }
+        finally
+        {
+            _calisiyor = false;
+        }
+    }
+
+    private async Task Yaz()
+    {
+        _calisiyor = true;
+        _mesajlar.Clear();
+        try
+        {
+            _mesajlar.Add(await Liste.YazAsync(_secili.ToList()));
+            await Yukle(varsayilanSecim: false);
+        }
+        finally
+        {
+            _calisiyor = false;
+            Servis.DegistiBildir();
+        }
+    }
+}

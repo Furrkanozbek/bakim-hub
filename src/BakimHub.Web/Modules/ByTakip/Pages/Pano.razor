@@ -1,0 +1,203 @@
+@page "/by"
+@implements IDisposable
+@inject OlumsuzlukServisi Servis
+@inject OncelikServisi Oncelik
+@inject KlasorIzleyici Izleyici
+@inject NavigationManager Nav
+
+<PageTitle>Pano · BY Olumsuzluk Takip</PageTitle>
+
+<div class="sayfa-baslik">
+    <div>
+        <h1>Pano</h1>
+        <p>Banbury makinalarındaki açık olumsuzluklar, YZ önceliğine göre.</p>
+    </div>
+    <div class="araclar">
+        <a class="btn" href="by/ice-aktar">⇪ OpenWork raporu yükle</a>
+        <a class="btn birincil" href="by/olumsuzluk/yeni">＋ Yeni olumsuzluk</a>
+    </div>
+</div>
+
+@if (_kayitlar is null)
+{
+    <p class="soluk"><span class="donme"></span> Yükleniyor…</p>
+}
+else if (_kayitlar.Count == 0)
+{
+    <div class="kart">
+        <h2>Henüz veri yok</h2>
+        <p>Başlamak için <a href="by/ice-aktar">İçe aktar</a> sayfasından önce <b>BY - BAKIM TAKİP LİSTESİ.xlsx</b> dosyasını
+            (geçmiş öncelikler modeli eğitir), sonra <b>OpenWork</b> raporunu yükleyin.</p>
+    </div>
+}
+else
+{
+    var acik = _kayitlar.Where(o => !o.Kapali).ToList();
+    var bugun = DateTime.Today;
+
+    <div class="kpi-satiri">
+        <a class="kpi" href="by/olumsuzluklar">
+            <div class="kpi-etiket">Açık olumsuzluk</div>
+            <div class="kpi-deger">@acik.Count</div>
+            <div class="kpi-alt">@_kayitlar.Count(o => o.Kapali) kapalı</div>
+        </a>
+        <a class="kpi kirmizi" href="by/olumsuzluklar?yz=1">
+            <div class="kpi-etiket">YZ: Acil</div>
+            <div class="kpi-deger">@acik.Count(o => o.YzOncelik == OncelikSeviyesi.Acil)</div>
+            <div class="kpi-alt">@acik.Count(o => o.YzOncelik == OncelikSeviyesi.Yuksek) yüksek</div>
+        </a>
+        <a class="kpi kirmizi" href="by/olumsuzluklar?yz=isg">
+            <div class="kpi-etiket">İş güvenliği riski</div>
+            <div class="kpi-deger">@acik.Count(o => o.IsgRiski)</div>
+            <div class="kpi-alt">emniyet / bypass / acil stop</div>
+        </a>
+        <a class="kpi turuncu" href="by/olumsuzluklar?durum=gecikmis">
+            <div class="kpi-etiket">Termini geçen</div>
+            <div class="kpi-deger">@acik.Count(o => o.TerminGecti(bugun))</div>
+            <div class="kpi-alt">@acik.Count(o => o.Termin is null) kaydın termini yok</div>
+        </a>
+        <div class="kpi">
+            <div class="kpi-etiket">OpenWork açık bildirim</div>
+            <div class="kpi-deger">@_kayitlar.SelectMany(o => o.IsEmirleri).Count(w => w.OpenWorkAcik)</div>
+            <div class="kpi-alt">
+                @if (acik.Count(o => o.OlasiTekrarId.HasValue) is var tk && tk > 0)
+                {
+                    <div><a href="by/olumsuzluklar?durum=olasi-tekrar">@tk olası tekrar kontrol edilmeli</a></div>
+                }
+                @if (_kayitlar.Count(o => o.OpenWorkKapandiUyarisi) is var k && k > 0)
+                {
+                    <a href="by/olumsuzluklar?durum=openwork-kapandi">@k kayıt kapanış onayı bekliyor</a>
+                }
+                else
+                {
+                    <span>kapanış onayı bekleyen yok</span>
+                }
+            </div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-etiket">Son 7 günde tamamlanan</div>
+            <div class="kpi-deger">@_kayitlar.Count(o => o.Durum == OlumsuzlukDurumu.Tamamlandi && o.TamamlanmaTarihi >= bugun.AddDays(-7))</div>
+            <div class="kpi-alt">@acik.Where(o => o.AdamSaat.HasValue).Sum(o => o.AdamSaat!.Value).ToString("0.#") adam·saat açık iş</div>
+        </div>
+    </div>
+
+    <div class="izgara izgara-2">
+        <div class="kart">
+            <h2>Öncelikli 10 iş</h2>
+            <div class="tablo-kap">
+                <table class="tablo">
+                    <thead>
+                        <tr><th>Skor</th><th>YZ</th><th>Makina</th><th>İş</th><th class="sayi">Gün</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var o in acik.OrderByDescending(x => x.YzSkor ?? 0).Take(10))
+                        {
+                            <tr class="tiklanir" @onclick="@(() => Nav.NavigateTo($"by/olumsuzluk/{o.Id}"))">
+                                <td class="dar"><SkorCubugu Skor="o.YzSkor" Seviye="o.YzOncelik" Isg="o.IsgRiski" /></td>
+                                <td class="dar"><OncelikRozeti Seviye="o.YzOncelik" /></td>
+                                <td class="dar"><b>@o.Makina</b></td>
+                                <td>
+                                    <div class="is-adi">@o.IsAdi</div>
+                                    <div class="alt-metin">@o.Ekipman</div>
+                                </td>
+                                <td class="sayi">@o.AcikGun(bugun)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="kart">
+            <h2>Makinalara göre açık işler (YZ önceliği)</h2>
+            <table class="tablo">
+                <thead>
+                    <tr><th>Makina</th><th class="sayi">Açık</th><th>Dağılım</th><th class="sayi">Ort. skor</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var g in acik.GroupBy(o => o.Makina).OrderBy(x => MakinaKodu.SiraNo(x.Key)).ThenBy(x => x.Key))
+                    {
+                        var toplam = g.Count();
+                        <tr class="tiklanir" @onclick="@(() => Nav.NavigateTo($"by/olumsuzluklar?makina={Uri.EscapeDataString(g.Key)}"))">
+                            <td class="dar"><b>@g.Key</b></td>
+                            <td class="sayi">@toplam</td>
+                            <td>
+                                <div class="yigin">
+                                    @foreach (var s in Enum.GetValues<OncelikSeviyesi>())
+                                    {
+                                        var adet = g.Count(o => o.YzOncelik == s);
+                                        if (adet > 0)
+                                        {
+                                            <div class="oncelik-zemin-@((int)s)" style="width:@((100.0 * adet / toplam).ToString("0.##", CultureInfo.InvariantCulture))%" title="@s.KisaMetin(): @adet"></div>
+                                        }
+                                    }
+                                </div>
+                            </td>
+                            <td class="sayi">@(g.Average(o => o.YzSkor ?? 0).ToString("0"))</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="lejant">
+                <span style="--renk: var(--p1)">Acil</span>
+                <span style="--renk: var(--p2)">Yüksek</span>
+                <span style="--renk: var(--p3)">Orta</span>
+                <span style="--renk: var(--p4)">Düşük</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="izgara izgara-2" style="margin-top:16px">
+        <div class="kart">
+            <h2>YZ modeli</h2>
+            @if (Oncelik.Model.Bilgi is { } b)
+            {
+                <p>
+                    Yerel model <b>@b.EgitimZamani.ToString("dd.MM.yyyy HH:mm")</b> tarihinde <b>@b.OrnekSayisi</b> onaylı kayıtla eğitildi.
+                    @if (b.HibritDogruluk is { } h)
+                    {
+                        <span>Çapraz doğrulamada tam isabet <b>%@((h * 100).ToString("0"))</b>,
+                            en fazla bir seviye sapma <b>%@(((b.HibritBirSeviyeDogruluk ?? 0) * 100).ToString("0"))</b>.</span>
+                    }
+                </p>
+            }
+            else
+            {
+                <p class="soluk">Model henüz eğitilmedi; öncelikler yalnızca kurallarla hesaplanıyor. Bakım Takip Excel'ini içe aktarınca otomatik eğitilir.</p>
+            }
+            <a href="by/model">Model ayrıntıları →</a>
+        </div>
+        <div class="kart">
+            <h2>OpenWork klasörü</h2>
+            <p class="kucuk-yazi">İzlenen klasör: <span class="kod">@(Izleyici.Klasor ?? "—")</span></p>
+            <p>@(Izleyici.SonMesaj ?? "Henüz tarama yapılmadı.")</p>
+            @if (Izleyici.SonTarama is { } t)
+            {
+                <p class="kucuk-yazi">Son tarama: @t.ToString("dd.MM.yyyy HH:mm")</p>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private List<Olumsuzluk>? _kayitlar;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Servis.Degisti += Yenile;
+        Izleyici.Degisti += Yenile;
+        _kayitlar = await Servis.TumuAsync();
+    }
+
+    private void Yenile() => _ = InvokeAsync(async () =>
+    {
+        _kayitlar = await Servis.TumuAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Servis.Degisti -= Yenile;
+        Izleyici.Degisti -= Yenile;
+    }
+}
