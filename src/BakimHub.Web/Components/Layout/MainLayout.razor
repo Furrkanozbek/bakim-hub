@@ -6,6 +6,8 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthProvider
+@inject BakimHub.Web.Services.FiveWhy.FiveWhyServisi AnalizServisi
+@inject KullaniciTipiServisi TipServisi
 
 <MudThemeProvider @ref="_themeProvider" Theme="HubTheme.Theme" @bind-IsDarkMode="_isDark" />
 <MudPopoverProvider />
@@ -29,9 +31,25 @@
 
         <MudSpacer />
 
-        <MudMenu Icon="@Icons.Material.Outlined.NotificationsNone" Color="Color.Inherit"
-                 AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" title="Bildirimler">
-            <MudText Typo="Typo.body2" Class="px-4 py-3">Yeni bildirim yok.</MudText>
+        <MudMenu Color="Color.Inherit" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" title="Bildirimler">
+            <ActivatorContent>
+                <MudBadge Content="_bekleyenAnaliz" Visible="@(_bekleyenAnaliz > 0)" Color="Color.Error" Overlap="true" Bordered="false">
+                    <MudIconButton Icon="@(_bekleyenAnaliz > 0 ? Icons.Material.Outlined.Notifications : Icons.Material.Outlined.NotificationsNone)"
+                                   Color="Color.Inherit" />
+                </MudBadge>
+            </ActivatorContent>
+            <ChildContent>
+                @if (_bekleyenAnaliz > 0)
+                {
+                    <MudMenuItem Href="5-why-analiz" Icon="@Icons.Material.Outlined.Analytics">
+                        @_bekleyenAnaliz 5 Why analizi sizi bekliyor
+                    </MudMenuItem>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="px-4 py-3">Yeni bildirim yok.</MudText>
+                }
+            </ChildContent>
         </MudMenu>
 
         <MudMenu Icon="@TemaIkonu" Color="Color.Inherit" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
@@ -119,6 +137,7 @@
                     <MudNavGroup Title="Yönetim" Icon="@Icons.Material.Outlined.AdminPanelSettings" Expanded="true">
                         <MudNavLink Href="admin/applications" Icon="@Icons.Material.Outlined.AppRegistration">Uygulamalar</MudNavLink>
                         <MudNavLink Href="admin/users" Icon="@Icons.Material.Outlined.People">Kullanıcılar</MudNavLink>
+                        <MudNavLink Href="admin/kullanici-tipleri" Icon="@Icons.Material.Outlined.Groups">Kullanıcı tipleri</MudNavLink>
                         <MudNavLink Href="admin/fiix" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Hub">Fiix bağlantısı</MudNavLink>
                         <MudNavLink Href="admin/fiix/is-emri" Icon="@Icons.Material.Outlined.Assignment">Fiix iş emri testi</MudNavLink>
                         <MudNavLink Href="admin/audit" Icon="@Icons.Material.Outlined.History">Denetim kayıtları</MudNavLink>
@@ -157,7 +176,24 @@
             }
 
             <div class="hub-page @(Workspace.ActiveAppId is null ? "" : "hidden")">
-                @Body
+                @if (_kapaliModul is not null)
+                {
+                    @* Kullanıcının tipinde (ve ek yetkilerinde) kapalı olan modül adresi doğrudan açılırsa *@
+                    <MudContainer MaxWidth="MaxWidth.Small" Class="py-10">
+                        <header class="hub-baslik">
+                            <div class="hub-baslik-ust">@_kapaliModul.Name</div>
+                            <h1>Bu modüle erişiminiz yok</h1>
+                            <p>Modül, kullanıcı tipinize açık değil. Erişim için bir Yönetici ile görüşün.</p>
+                            <span class="hub-slash" aria-hidden="true"></span>
+                        </header>
+                        <MudButton Href="" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Outlined.Home">Ana sayfaya dön</MudButton>
+                    </MudContainer>
+                }
+                else
+                {
+                    @Body
+                }
             </div>
 
             @if (Workspace.OpenApps.Count > 0)
@@ -184,6 +220,9 @@
     private bool _focusMode;
     private ClaimsPrincipal _user = new();
     private List<HubApplication> _apps = new();
+    private List<HubApplication> _moduller = new();
+    private int _bekleyenAnaliz;
+    private HubApplication? _kapaliModul;
     private DotNetObjectReference<MainLayout>? _selfRef;
 
     protected override async Task OnInitializedAsync()
@@ -194,8 +233,10 @@
 
         Workspace.Changed += OnWorkspaceChanged;
         Events.AppsChanged += OnAppsChangedAsync;
+        AnalizServisi.Degisti += OnAnalizDegisti;
         Nav.LocationChanged += OnLocationChanged;
         SyncActiveWithLocation(Nav.Uri);
+        ModulErisiminiDenetle(Nav.Uri);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -219,6 +260,50 @@
     {
         var userId = _user.GetUserId();
         _apps = userId is null ? new() : await Catalog.GetUserAppsAsync(userId);
+        _moduller = await Catalog.GetHubModulesAsync();
+        await AnalizSayisiAsync();
+    }
+
+    /// <summary>Kullanıcıya düşen, tamamlanmamış 5 Why analizi sayısı (modül açıksa).</summary>
+    private async Task AnalizSayisiAsync()
+    {
+        try
+        {
+            var modulAcik = _apps.Any(a => string.Equals(a.Url.TrimEnd('/'), BakimHub.Web.Services.FiveWhy.FiveWhyServisi.ModulAdresi, StringComparison.OrdinalIgnoreCase));
+            _bekleyenAnaliz = modulAcik
+                ? await AnalizServisi.BekleyenSayisiAsync(await TipServisi.AnalizKapsamiAsync(_user))
+                : 0;
+        }
+        catch (Exception) { _bekleyenAnaliz = 0; }
+    }
+
+    private void OnAnalizDegisti() => _ = InvokeAsync(async () =>
+    {
+        await AnalizSayisiAsync();
+        StateHasChanged();
+    });
+
+    /// <summary>
+    /// Adres bir Hub modülüne aitse (ör. /by/olumsuzluklar → /by) ve modül kullanıcının tipinde ya da ek yetkilerinde
+    /// açık değilse sayfa gösterilmez. Yöneticiler (yönetim paneli) her modülü açabilir.
+    /// </summary>
+    private void ModulErisiminiDenetle(string uri)
+    {
+        _kapaliModul = null;
+        if (_user.IsInRole(Roles.Admin)) return;
+        var yol = Nav.ToBaseRelativePath(uri).Split('?', '#')[0].Trim('/');
+        foreach (var m in _moduller)
+        {
+            var adres = m.Url.Trim().Trim('/');
+            if (adres.Length == 0) continue;
+            var eslesir = yol.Equals(adres, StringComparison.OrdinalIgnoreCase)
+                          || yol.StartsWith(adres + "/", StringComparison.OrdinalIgnoreCase);
+            if (eslesir && !_apps.Any(a => a.Id == m.Id))
+            {
+                _kapaliModul = m;
+                return;
+            }
+        }
     }
 
     private Task OnSystemPreferenceChanged(bool isDark)
@@ -293,7 +378,13 @@
         if (wasActive) Nav.NavigateTo("");
     }
 
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => SyncActiveWithLocation(e.Location);
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        SyncActiveWithLocation(e.Location);
+        var onceki = _kapaliModul;
+        ModulErisiminiDenetle(e.Location);
+        if (!ReferenceEquals(onceki, _kapaliModul)) InvokeAsync(StateHasChanged);
+    }
 
     private void SyncActiveWithLocation(string uri)
     {
@@ -308,6 +399,7 @@
     {
         await LoadAppsAsync();
         Workspace.Retain(_apps.Where(a => a.OpenMode == OpenMode.Embedded).Select(a => a.Id));
+        ModulErisiminiDenetle(Nav.Uri);
         StateHasChanged();
     });
 
@@ -315,6 +407,7 @@
     {
         Workspace.Changed -= OnWorkspaceChanged;
         Events.AppsChanged -= OnAppsChangedAsync;
+        AnalizServisi.Degisti -= OnAnalizDegisti;
         Nav.LocationChanged -= OnLocationChanged;
         _selfRef?.Dispose();
         await Task.CompletedTask;

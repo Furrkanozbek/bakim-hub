@@ -8,6 +8,7 @@ using BakimHub.Web.Services.Fiix;
 using BakimHub.Web.Services.ByTakip;
 using BakimHub.Web.Services.HavaKacak;
 using BakimHub.Web.Services.IsEmri;
+using BakimHub.Web.Services.FiveWhy;
 using System.Threading.RateLimiting;
 using BYTakip.Infrastructure;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -99,6 +100,7 @@ builder.Services.AddSingleton<CredentialProtector>();
 builder.Services.AddSingleton<AuditService>();
 builder.Services.AddSingleton<AppCatalogService>();
 builder.Services.AddSingleton<UserAdminService>();
+builder.Services.AddSingleton<KullaniciTipiServisi>();   // kullanıcı tipleri ve tiplere göre modül yetkileri
 builder.Services.AddScoped<WorkspaceState>();
 
 // ---------- Fiix CMMS API ----------
@@ -131,6 +133,34 @@ builder.Services.AddHostedService<HavaKacakYenidenDeneyici>();
 builder.Services.Configure<FiixIsEmriAyarlari>(builder.Configuration.GetSection(FiixIsEmriAyarlari.Bolum));
 builder.Services.AddSingleton<FiixCeviriServisi>();   // Fiix değerlerinin ekrandaki Türkçe adları + muayene sonuç adları
 builder.Services.AddSingleton<FiixIsEmriServisi>();
+
+// ---------- 5 Why Analiz modülü (/5-why-analiz) ----------
+// Fiix'te 1 saati geçen duruşlar için 5 Neden analizi açar (ayrı SQLite: App_Data/5-why/5-why.db).
+builder.Services.Configure<FiveWhyAyarlari>(builder.Configuration.GetSection(FiveWhyAyarlari.Bolum));
+var fiveWhyKlasoru = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "5-why");
+// Modül eskiden "Arıza Analiz" idi: App_Data/ariza-analiz içindeki veriyi (analizler, Fiix kod önbelleği) bir kez taşı
+var eskiAnalizKlasoru = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "ariza-analiz");
+if (Directory.Exists(eskiAnalizKlasoru) && !File.Exists(Path.Combine(fiveWhyKlasoru, "5-why.db")))
+{
+    Directory.CreateDirectory(fiveWhyKlasoru);
+    foreach (var dosya in Directory.GetFiles(eskiAnalizKlasoru))
+        File.Move(dosya, Path.Combine(fiveWhyKlasoru, Path.GetFileName(dosya).Replace("ariza-analiz.db", "5-why.db")));
+    try { Directory.Delete(eskiAnalizKlasoru); } catch (IOException) { }
+}
+Directory.CreateDirectory(fiveWhyKlasoru);
+builder.Services.AddDbContextFactory<FiveWhyDbContext>(o =>
+    o.UseSqlite($"Data Source={Path.Combine(fiveWhyKlasoru, "5-why.db")}"));
+// İsteğe bağlı Copilot Studio ajanı (Direct Line; ayarlar: FiveWhy:Copilot, gizli anahtar user-secrets / ortam değişkeninde)
+builder.Services.AddHttpClient(CopilotAjanIstemcisi.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        DefaultProxyCredentials = CredentialCache.DefaultCredentials
+    });
+builder.Services.AddSingleton<CopilotAjanIstemcisi>();
+builder.Services.AddSingleton<FiixKodServisi>();   // Fiix problem / neden / aksiyon kod listeleri (yalnız okuma)
+builder.Services.AddSingleton<FiixAnalizYazici>();  // tamamlanan analizi Fiix iş emrine yazar (dolu alanlara dokunmaz)
+builder.Services.AddSingleton<FiveWhyServisi>();
+builder.Services.AddHostedService<FiveWhyTarayici>();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -188,5 +218,8 @@ app.MapIsEmriEndpoints();
 
 await DbSeeder.InitializeAsync(app.Services, app.Configuration);
 await app.Services.VeritabaniHazirlaAsync(); // BY Takip veritabanı: oluştur / şemayı yükselt (veriyi korur)
+// 5 Why Analiz veritabanı (ayrı SQLite dosyası)
+await using (var fiveWhyDb = await app.Services.GetRequiredService<IDbContextFactory<FiveWhyDbContext>>().CreateDbContextAsync())
+    await FiveWhySemasi.GuncelleAsync(fiveWhyDb);   // yoksa oluştur, eksik sütunları ekle
 
 app.Run();

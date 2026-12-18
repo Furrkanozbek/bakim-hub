@@ -89,11 +89,7 @@
                             {
                                 <MudSelectItem T="long?" Value="@k.Id">
                                     <span>@k.Ad</span>
-                                    @if (k.Alan is not null)
-                                    {
-                                        <span class="ie-soluk" style="font-size:.8rem"> · @k.Alan</span>
-                                    }
-                                    <span class="ie-soluk" style="font-size:.8rem"> (@_agac.CocukSayisi(k.Id))</span>
+                                    <span class="ie-soluk" style="font-size:.8rem"> (@_agac.Makineler(k.Id).Count)</span>
                                 </MudSelectItem>
                             }
                         </MudSelect>
@@ -144,7 +140,7 @@
                                     {
                                         <span class="ie-soluk"> · @d.Kod</span>
                                     }
-                                    <div class="ie-soluk" style="font-size:.78rem">@_agac.YolMetni(d.Id)</div>
+                                    <div class="ie-soluk" style="font-size:.78rem">@_agac.GorunenYol(d.Id)</div>
                                 </div>
                             </ItemTemplate>
                         </MudAutocomplete>

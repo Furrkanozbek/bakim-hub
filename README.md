@@ -71,6 +71,28 @@ Notlar:
 - **SQL Server'a geçmeden önce** yeni tablolar için migration ekleyin (geliştirmedeki SQLite yeni tabloları kendisi ekler):
   `$env:ASPNETCORE_ENVIRONMENT="Production"; dotnet ef migrations add FiixConnection --project src/BakimHub.Web --context HubDbContext --output-dir Data/Migrations`
 
+## Kullanıcı tipleri ve yetkiler (yönetim paneli)
+
+Her kullanıcının bir **kullanıcı tipi** vardır; tip, sol menüde hangi modüllerin görüneceğini belirler.
+İlk çalıştırmada şu tipler oluşturulur: Yönetici, BY Mekanik / Elektronik Yönetici, Sıcak YM Mekanik / Elektronik Yönetici,
+Konfeksiyon Mekanik / Elektronik Yönetici, Pişirme Mekanik / Elektronik Yönetici, Finitura Mekanik / Elektronik Yönetici.
+
+- **Yönetim paneli** yalnız *Yönetici* tipindekilere açıktır (sol menü → Yönetim):
+  - *Kullanıcılar* (`/admin/users`): kullanıcı ekleme, silme, düzenleme (tip, aktif/pasif), şifre yenileme ve kişiye özel
+    ek modül yetkisi. Kendi hesabınızı silemez, pasif yapamaz, Yönetici tipinden çıkaramazsınız; sistemde en az bir aktif
+    Yönetici kalır.
+  - *Kullanıcı tipleri* (`/admin/kullanici-tipleri`): tip × modül tablosu. İşaret konunca/kalkınca o tipteki herkesin
+    menüsü anında değişir. Tip eklenir, adı değiştirilir; kullanıcısı olan tip ve Yönetici tipi silinemez.
+- **Erişim kuralı**: kullanıcının modülleri = tipinde açık olanlar + kişiye özel ek yetkiler. Kapalı bir modülün adresi
+  (ör. `/by`) doğrudan yazılsa da sayfa gösterilmez. Yöneticiler her modülü açabilir.
+- **İlk tip modülleri** (değiştirilebilir): Yönetici → hepsi; diğer tipler → Hava Kaçak Bildirimi, Fiix İş Emri, Fiix CMMS;
+  BY tipleri ayrıca BY Olumsuzluk Takip. Var olan tiplere sonraki çalıştırmalarda dokunulmaz.
+- Önceki sürümden gelen yöneticiler (Admin rolü) otomatik olarak *Yönetici* tipine alınır. Tipi olmayan diğer kullanıcılar
+  eskisi gibi yalnız kendilerine verilen yetkileri görür.
+- **Teknik**: tipler ASP.NET Identity rolleri olarak tutulur (`AspNetRoles`, modüller `AspNetRoleClaims` → `hub:uygulama`).
+  Veritabanı şeması değişmez; SQLite dosyasını silmek ya da SQL Server migration'ı gerekmez.
+  Kod: `Services/KullaniciTipiServisi.cs`, `Services/UserAdminService.cs`, `Components/Pages/Admin/`.
+
 ## BY Olumsuzluk Takip modülü (`/by`)
 
 Ayrı çalışan BY Olumsuzluk Takip uygulaması Hub'a modül olarak taşındı:
@@ -81,10 +103,17 @@ Ayrı çalışan BY Olumsuzluk Takip uygulaması Hub'a modül olarak taşındı:
     Paketleri (ExcelDataReader, ClosedXML, Microsoft.ML, CodePages) `BakimHub.Web.csproj` içindedir.
   - `Pages/`, `Shared/`, `ByLayout.razor`: ekranlar (`/by`, `/by/olumsuzluklar`, `/by/olumsuzluk/{id}`, `/by/fiix`, …).
   - Stiller `wwwroot/css/bytakip.css` içinde `.by-modul` kabına kapsanmıştır; tema Hub'ın seçimini izler.
-- **Veri kaynağı Fiix API** (`Services/ByTakip`): Outlook ve klasör izleyici kapalıdır. Fiix'teki açık iş emirleri ile
+- **Veri kaynağı Fiix API** (`Services/ByTakip`): eski uygulamadaki Outlook ve klasör izleyicileri kaldırıldı (rapor e-postası / "By veriler" klasörü artık kullanılmaz; gerekirse *İçe aktar* sayfasından elle Excel yüklenir). Fiix'teki açık iş emirleri ile
   BY Takip'in zaten bildiği iş emirlerinin kapanışları alınır; eşleştirme, tekrar tespiti, olumsuzluk açma, YZ önceliği ve
   Bakım Takip Excel'ine otomatik ekleme orijinal kurallarla çalışır. Otomatik senkron varsayılan olarak **kapalıdır**:
   `/by/fiix` sayfasında önce *Önizle*, sonra *Şimdi senkronla*, doğrulanınca otomatik senkronu açın.
+- **Tamamla** (Olumsuzluklar listesi, satır sonunda): yalnız *BY tamamlama* yetkisi olan tipler (ilk kurulumda BY Mekanik /
+  Elektronik Yönetici) ve Yöneticiler görür. Olumsuzluğu tamamlar ve bağlı, Fiix'te hâlâ açık tüm iş emirlerini seçilen
+  kapanış durumuna (varsayılan Closed / Completed) alır; isteğe bağlı tamamlama notu ve açık görevlerin tamamlanması da yazılır.
+  Kapatılamayan iş emirleri listelenir, kayıt sayfasındaki "Fiix'e uygula" ile tekrar denenir. Aynı kural kayıt sayfasında da
+  geçerlidir: yetkisi olmayan "Tamamlandı" durumunu seçemez, Fiix kapanış panelini görmez. Yetki *Kullanıcı tipleri*
+  ekranındaki "BY tamamlama" sütunundan verilir. WO numarası olmayan bağlı kayıtlar (Düzeltici Bakım raporu satırları) Fiix'te
+  kapatılamaz.
 - Veri klasörü: `appsettings.json → BYTakip:VeriKlasoru` (varsayılan `C:\BYTakip\App_Data`, eski uygulamayla aynı;
   veri taşıma gerekmez). **Eski BY Takip uygulaması (localhost:5080) aynı anda çalışmamalıdır.**
 - Projede artık iki DbContext var; EF komutlarında `--context HubDbContext` verin.
@@ -132,10 +161,28 @@ Makinelere yapıştırılan QR kodu telefonla okutulunca açılan form; kaçağ�
 Hava Kaçak formu ve Fiix İş Emri (form + Excel) yer seçimini aynı kuralla yapar (`HavaKacakVarlikServisi.Agac.Kisimlar`).
 Kısımlar Fiix ağacından otomatik bulunur: tesis altındaki bölgelerden (Facilities, Main Production, R&D, Utilities) inilir;
 bir düğümün çocuklarının alt ağaç yüksekliği medyanı 3 ya da daha azsa o düğüm **kısımdır**, çocukları **makinedir**, makinenin
-altındaki her şey **alt ekipmandır**. Bugünkü ağaçta: Facilities, Building, Curing, Finishing, Mixing, Semi Finishing - Bead
-Machines / Calandering / Cutting / Extrusion / Textile, R&D, THERMAL PLANT. Fiix'te yeni kısım açılırsa ağaç yenilenince
-(12 saatte bir ya da *Hava kaçak → Ayarlar*) listeye kendiliğinden girer. JSON uçları: `/hk/api/kisimlar`,
-`/hk/api/makineler?kisim=`, `/hk/api/alt?makine=`, `/hk/api/konum?id=`.
+altındaki her şey **alt ekipmandır**.
+
+**Hub'daki kısım adları** (`Services/HavaKacak/KisimAdlari.cs`; Fiix'teki adlar değişmez):
+
+| Hub | Fiix |
+|---|---|
+| Banbury | Mixing |
+| Sıcak YM | Semi Finishing - Extrusion + Semi Finishing - Calandering |
+| Soğuk YM | Semi Finishing - Textile + Semi Finishing - Bead Machines + Semi Finishing - Cutting |
+| Konfeksiyon | Building |
+| Pişirme | Curing |
+| Finitura | Finishing |
+| Termik Santral | THERMAL PLANT |
+| AR-GE | R&D |
+| Ek Alanlar ve Atölyeler | Facilities |
+
+Birden fazla Fiix kısmı aynı Hub adına bağlıysa Hub'da tek kısım olur; makine listesi hepsinin makinelerini içerir.
+Ekranlardaki yollar Hub adıyla gösterilir ("Pişirme › VUL-01 › Motor"). Fiix'e giden metinler (ör. hava kaçağı iş emri
+açıklamasındaki "Yer:") ve kayıtlı yollar Fiix adlarıyla kalır; eski kayıtlar da ekranda çevrilerek görünür. Excel'de Kısım
+sütununa Hub adı, Fiix adı ya da Fiix kodu yazılabilir. Fiix'te yeni bir kısım açılırsa listede Fiix adıyla en sonda görünür;
+Hub adı vermek için `KisimAdlari.cs` listesine eklenir. JSON uçları: `/hk/api/kisimlar`, `/hk/api/makineler?kisim=`,
+`/hk/api/alt?makine=`, `/hk/api/konum?id=`.
 
 ## Fiix İş Emri (`/is-emri`)
 
@@ -230,6 +277,58 @@ dotnet run --project src/BakimHub.Web
 - Şifreler, API anahtarları → `dotnet user-secrets` veya `appsettings.*.local.json`
 - `App_Data/`, `*.db` → herkesin yerel veritabanı kendisine aittir
 - Fiix anahtarları zaten veritabanında şifreli durur, dosyalarda yer almaz.
+
+## 5 Why Analiz (`/5-why-analiz`)
+
+> Eskiden "Arıza Analiz" (`/ariza-analiz`) adıyla eklenmişti; o ad ve adres ileride eklenecek ayrı modüle bırakıldı.
+> Açılışta mevcut uygulama kaydı yeniden adlandırılır (yetkiler korunur) ve `App_Data/ariza-analiz` verisi `App_Data/5-why`'a taşınır.
+> Ayar bölümü `ArizaAnaliz` → `FiveWhy` oldu.
+
+1 saati geçen duruşlar için 5 Neden kök neden analizi. Kayıtlar Fiix'ten otomatik gelir ve kısmın yöneticisine düşer;
+5 Neden'i ekip girer, kök neden / kategori / kodlar elle ya da Copilot önerisiyle doldurulur. Analiz tamamlanınca neden
+açıklaması, neden kodu, aksiyon kodu ve çözüm Fiix'teki iş emrinin Tamamlama sekmesine yazılır; **Fiix'te dolu olan alanlara
+dokunulmaz** (`FiveWhy:FiixeYaz`, `FiixAnalizYazici.cs`). Kodlar Fiix'e id ile yazılır, bu yüzden Fiix kod listesinin API'den
+okunabilmesi gerekir (sınıflar `RCAProblem`, `RCACause`, `RCAAction`). İş emri alanları: `intRCAProblemID` (Sorun Kodu),
+`intRCACauseID` (Neden Kodu), `intRCAActionID` (Aksiyon Kodu); kısa Neden / Çözüm metinlerinin adları doğrulanmadı, iş emrinde
+var olan ilk aday kullanılır (farklıysa `FiixNedenMetniAlani`, `FiixCozumMetniAlani`). Sorun kodu da (Fiix'te boşsa) yazılır. Sonuç analizde
+görünür; tamamlanmış analizde "Fiix'e tekrar yaz" düğmesi vardır.
+
+- **Duruşun bulunması** (`Services/FiveWhy/FiveWhyServisi.cs`, saatte bir; 5 Why Analiz ekranında Yöneticiler
+  "Fiix'i şimdi tara" ile de çalıştırır): `SureKaynagi = Otomatik` iken iki kaynak birlikte kullanılır:
+  (1) Fiix'teki ekipman çevrimdışı kayıtları (`AssetOfflineTracker`, bitiş alanı `dtmOffLineTo`); bitiş boşsa bağlı iş emrinin tamamlanma zamanı
+  bitiş sayılır, iş emri tamamlanmadıysa duruş sürüyor kabul edilir; (2) çevrimdışı kaydı olmayan arıza bakım tiplerindeki
+  (`ArizaBakimTipleri`) tamamlanmış iş emirlerinin açılış → tamamlanma süresi. `EnAzDurusDakika` (60) dakikayı geçenler alınır;
+  aynı iş emrine bağlı birden fazla duruş toplanır. `Offline` yalnız (1), `IsEmri` yalnız (2). İlk taramada son 30 gün.
+  `HaricBakimTipleri` (varsayılan Planlı Bakım) analiz açmaz; iş emri süresi `IsEmriSuresiEnFazlaSaat` (72) saati aşarsa duruş
+  sayılmaz. Eşik yükseltilince kimsenin çalışmadığı kısa analizler kaldırılır. Elenen kayıtların nedeni tarama mesajında yazar.
+- **Kime düşer**: ekipmanın kısmı (Hub adı: Konfeksiyon, Pişirme …) ve iş emrinin bakım tipinden disiplin
+  (Mekanik Arıza → Mekanik, Elektronik / Elektrik / Enstrüman / Ölçüm → Elektronik, diğerleri Genel). *Kullanıcı tipleri*
+  ekranındaki "5 Why analizi kısımları" sütununda o kısmı seçili tipler görür; tip adında Mekanik ya da Elektronik geçiyorsa
+  yalnız kendi disiplinini (Genel olanları her ikisi de) görür. İlk kurulumda: BY → Banbury, Sıcak YM, Konfeksiyon, Pişirme,
+  Finitura tipleri kendi kısımlarına bağlanır. Soğuk YM, Termik Santral, AR-GE ve Ek Alanlar hiçbir tipe bağlı değildir:
+  bunları yalnız Yöneticiler görür (istenirse bir tipe eklenir). Üst bardaki zil, kişiye düşen açık analiz sayısını gösterir.
+- **Ön doldurma** (`FiveWhyOnerici.cs`, yerel): yalnız olgular. Problem tanımı iş emri açıklamasından, yapılan çözüm
+  Fiix çözüm ve tamamlama notlarından alınır (boşsa). Neden zinciri otomatik doldurulmaz. Yan panelde aynı makine /
+  kısımdaki benzer tamamlanmış analizler (kök neden, kategori, aksiyon kodu, önleyici) gösterilir.
+- **Kök neden sınıflandırması**: kategori (6M: Makine, Metot, Malzeme, İnsan, Ölçüm, Çevre), problem / neden / aksiyon kodu.
+  Kod kutuları şunları önerir: Fiix'in arıza kodu listeleri (API'den günde bir okunur, `FiixKodServisi`, önbellek
+  `App_Data/5-why-analiz/fiix-kodlari.json`; Yönetici "Fiix kodlarını yenile" ile elle de okur), taranan iş emirlerinde görülen
+  kodlar ve `FiveWhy:ProblemKodlari / NedenKodlari / AksiyonKodlari`. Fiix sınıf adları doğrulanmadığı için
+  `Problem`, `Cause`, `Action` denenir; farklıysa `FiveWhy:ProblemKoduSiniflari / NedenKoduSiniflari / AksiyonKoduSiniflari`
+  ile verilir. Sonuç listenin altında yazar. Listede olmayan kod da elle yazılabilir.
+  Yeni sütunlar var olan veritabanına açılışta eklenir (`FiveWhySemasi`, veri korunur).
+- **Fiix alanları**: iş emrinde bilinen alan adları (`dv_intCauseID`, `dv_intActionID`, `dv_intProblemID`, `strCompletionNotes`,
+  çözüm / neden metinleri …) denenir; bu kiracıda okunabilenler ilk taramada bulunup saklanır. Kiracıya özel alan varsa
+  `FiveWhy:EkIsEmriAlanlari`'na adı yazılır.
+- **Veri**: ayrı SQLite dosyası `App_Data/5-why-analiz/5-why-analiz.db` (Hub SQL Server'da olsa da migration gerekmez).
+- **Copilot ile kök neden ve kodları bul (isteğe bağlı)**: 5 Neden'i ekip girer (tamamlamak için en az
+  `FiveWhy:EnAzNedenSayisi`, varsayılan 3). En az 2 neden girilince düğme açılır; Copilot Studio'da kurulan şirket
+  ajanına Direct Line ile sunucudan bağlanılır (kullanıcıların Microsoft girişi ya da Copilot lisansı gerekmez). Ajan zinciri
+  değiştirmez; kök neden, 6M kategorisi, problem / neden / aksiyon kodu (yalnız Hub'ın verdiği listelerden, aşağıya bakın),
+  önleyici faaliyet ve zincir uyarıları önerir.
+  Kullanıcı "Boş alanlara yaz" ya da "Tümünü yaz" ile forma alır. Kategori ve kodlar yalnız Hub'da tutulur, Fiix'e yazılmaz.
+  Ayarlar `FiveWhy:Copilot`; gizli anahtar **user-secrets / ortam değişkeninde** (`FiveWhy__Copilot__Gizli`), asla
+  appsettings.json'da değil. Kurulum ve ajan talimatı: [`docs/copilot-ajani.md`](docs/copilot-ajani.md).
 
 ## Yeni modül ekleme: Arıza Analizi (`/ariza`)
 

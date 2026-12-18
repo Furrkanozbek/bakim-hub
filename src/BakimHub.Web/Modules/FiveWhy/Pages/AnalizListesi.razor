@@ -1,0 +1,267 @@
+@page "/5-why-analiz"
+@attribute [Authorize]
+@implements IDisposable
+@inject FiveWhyServisi Servis
+@inject KullaniciTipiServisi Tipler
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>5 Why Analiz · Bakım Uygulamaları</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
+    <header class="hub-baslik sag-butonlu">
+        <div class="hub-baslik-ust">Kök neden analizi</div>
+        <h1>5 Why Analiz</h1>
+        <p>@(Ayar.EnAzDurusDakika) dakikayı geçen duruşlar Fiix'ten otomatik gelir ve kısmın yöneticisine düşer. 5 Neden'i ekip girer; kök neden, kategori ve kodlar için Copilot önerisi alınabilir.</p>
+        <div class="hub-baslik-sag">
+            @if (_yonetici)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Sync"
+                           Disabled="_taraniyor" OnClick="TaraAsync">
+                    @(_taraniyor ? "Taranıyor…" : "Fiix'i şimdi tara")
+                </MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.ListAlt"
+                           Disabled="_kodlarYenileniyor" OnClick="KodlariYenileAsync">
+                    @(_kodlarYenileniyor ? "Okunuyor…" : "Fiix kodlarını yenile")
+                </MudButton>
+                @if (Ayar.Copilot.Aktif)
+                {
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Psychology"
+                               Disabled="_copilotTest" OnClick="CopilotTestAsync">
+                        @(_copilotTest ? "Deneniyor…" : "Copilot bağlantısını test et")
+                    </MudButton>
+                }
+            }
+        </div>
+    </header>
+
+    @if (_liste is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_kapsam.Bos)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            Kullanıcı tipinize 5 Why analizi alınan bir kısım atanmamış. Bir Yönetici, Yönetim → Kullanıcı tipleri ekranından ekleyebilir.
+        </MudAlert>
+    }
+    else
+    {
+        var bekleyen = _liste.Count(a => a.Durum == AnalizDurumu.Bekliyor);
+        var taslak = _liste.Count(a => a.Durum == AnalizDurumu.Taslak);
+        var buAy = _liste.Count(a => a.Durum == AnalizDurumu.Tamamlandi && a.TamamlanmaZamani >= new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1));
+        var acikDakika = _liste.Where(a => a.Acik).Sum(a => a.DurusDakika);
+
+        <div class="hub-ozet">
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@bekleyen</div>
+                <div class="hub-ozet-etiket">Analiz bekliyor</div>
+            </div>
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@taslak</div>
+                <div class="hub-ozet-etiket">Taslak</div>
+            </div>
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@buAy</div>
+                <div class="hub-ozet-etiket">Bu ay tamamlanan</div>
+            </div>
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@FwGorunum.Sure(acikDakika)</div>
+                <div class="hub-ozet-etiket">Analizi açık duruş</div>
+            </div>
+        </div>
+
+        <nav class="hub-sekmeler" role="tablist">
+            <a class="hub-sekme @(_gorunum == "acik" ? "active" : "")" role="tab" @onclick="@(() => _gorunum = "acik")" href="javascript:void(0)">
+                <MudIcon Icon="@Icons.Material.Outlined.PendingActions" /> Bekleyenler (@(bekleyen + taslak))
+            </a>
+            <a class="hub-sekme @(_gorunum == "tamam" ? "active" : "")" role="tab" @onclick="@(() => _gorunum = "tamam")" href="javascript:void(0)">
+                <MudIcon Icon="@Icons.Material.Outlined.TaskAlt" /> Tamamlananlar
+            </a>
+            <a class="hub-sekme @(_gorunum == "tumu" ? "active" : "")" role="tab" @onclick="@(() => _gorunum = "tumu")" href="javascript:void(0)">
+                <MudIcon Icon="@Icons.Material.Outlined.List" /> Tümü
+            </a>
+        </nav>
+
+        <div class="d-flex flex-wrap gap-3 mb-3">
+            <MudTextField @bind-Value="_arama" Placeholder="Makine, açıklama, iş emri no…" Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Outlined.Search" Immediate="true" Margin="Margin.Dense"
+                          Variant="Variant.Outlined" Style="max-width:320px" />
+            @if (_kisimlar.Count > 1)
+            {
+                <MudSelect T="string" @bind-Value="_kisim" Label="Kısım" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           Clearable="true" Style="max-width:240px">
+                    @foreach (var k in _kisimlar)
+                    {
+                        <MudSelectItem T="string" Value="@k">@k</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+        </div>
+
+        <MudTable Items="Gorunen" Hover="true" Dense="true" Elevation="0" Breakpoint="Breakpoint.Sm" RowsPerPage="25"
+                  OnRowClick="@((TableRowClickEventArgs<FiveWhyAnalizi> e) => Nav.NavigateTo($"5-why-analiz/{e.Item!.Id}"))"
+                  RowStyle="cursor:pointer">
+            <HeaderContent>
+                <MudTh>Duruş</MudTh>
+                <MudTh>Kısım</MudTh>
+                <MudTh>Makine</MudTh>
+                <MudTh Style="text-align:right">Süre</MudTh>
+                <MudTh>Arıza</MudTh>
+                <MudTh>Disiplin</MudTh>
+                <MudTh>Durum</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Duruş" Style="white-space:nowrap">
+                    @FwGorunum.Tarih(context.DurusBaslangic)
+                    @if (!string.IsNullOrEmpty(context.IsEmriKodu))
+                    {
+                        <div class="hub-muted" style="font-size:.76rem">İş emri @context.IsEmriKodu</div>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Kısım">@(context.KisimAdi ?? "—")</MudTd>
+                <MudTd DataLabel="Makine">
+                    <b>@(context.MakineAdi ?? context.VarlikAdi ?? "—")</b>
+                    @if (!string.IsNullOrEmpty(context.VarlikAdi) && context.VarlikAdi != context.MakineAdi)
+                    {
+                        <div class="hub-muted" style="font-size:.76rem">@context.VarlikAdi</div>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Süre" Style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">
+                    <b>@FwGorunum.Sure(context.DurusDakika)</b>
+                </MudTd>
+                <MudTd DataLabel="Arıza" Style="max-width:380px">@FwGorunum.Kisa(context.ArizaAciklamasi ?? context.FiixDurusNedeni, 120)</MudTd>
+                <MudTd DataLabel="Disiplin">@context.Disiplin</MudTd>
+                <MudTd DataLabel="Durum" Style="white-space:nowrap">
+                    <span class="fw-durum" style="--fw-renk:@FwGorunum.DurumRengi(context.Durum)">@FwGorunum.DurumMetni(context.Durum)</span>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Class="hub-muted pa-4">Bu görünümde analiz yok.</MudText>
+            </NoRecordsContent>
+            <PagerContent>
+                <MudTablePager RowsPerPageString="Sayfa başına:" PageSizeOptions="new[] { 25, 50, 100 }" />
+            </PagerContent>
+        </MudTable>
+
+        @if (_tarama is not null)
+        {
+            <MudText Typo="Typo.caption" Class="hub-muted d-block mt-3">
+                Son Fiix taraması: @FwGorunum.Tarih(_tarama.SonBasarili)
+                @if (_tarama.SonDeneme is not null && !_tarama.SonBasariliMi)
+                {
+                    <span> · son deneme @FwGorunum.Tarih(_tarama.SonDeneme) başarısız</span>
+                }
+                @if (!string.IsNullOrEmpty(_tarama.Mesaj))
+                {
+                    <span> · @_tarama.Mesaj</span>
+                }
+            </MudText>
+            @if (Servis.FiixKodBilgisi is not null)
+            {
+                <MudText Typo="Typo.caption" Class="hub-muted d-block">@Servis.FiixKodBilgisi</MudText>
+            }
+        }
+    }
+</MudContainer>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private List<FiveWhyAnalizi>? _liste;
+    private AnalizKapsami _kapsam = AnalizKapsami.Yok;
+    private AnalizTaramaBilgisi? _tarama;
+    private List<string> _kisimlar = new();
+    private string _gorunum = "acik";
+    private string? _arama;
+    private string? _kisim;
+    private bool _yonetici;
+    private bool _taraniyor;
+
+    private FiveWhyAyarlari Ayar => Servis.Ayar;
+
+    private IEnumerable<FiveWhyAnalizi> Gorunen => (_liste ?? new())
+        .Where(a => _gorunum switch
+        {
+            "acik" => a.Acik,
+            "tamam" => a.Durum == AnalizDurumu.Tamamlandi,
+            _ => true
+        })
+        .Where(a => _kisim is null || a.KisimAdi == _kisim)
+        .Where(a => string.IsNullOrWhiteSpace(_arama)
+                    || $"{a.MakineAdi} {a.VarlikAdi} {a.MakineKodu} {a.ArizaAciklamasi} {a.IsEmriKodu} {a.KisimAdi} {a.KokNeden}"
+                        .Contains(_arama, StringComparison.OrdinalIgnoreCase))
+        .OrderBy(a => a.Acik ? 0 : 1).ThenByDescending(a => a.DurusBaslangic);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        _yonetici = user.IsInRole(Roles.Admin);
+        _kapsam = await Tipler.AnalizKapsamiAsync(user);
+        Servis.Degisti += Yenile;
+        await YukleAsync();
+    }
+
+    private async Task YukleAsync()
+    {
+        _liste = await Servis.ListeAsync(_kapsam);
+        _kisimlar = _liste.Select(a => a.KisimAdi).Where(k => !string.IsNullOrEmpty(k)).Select(k => k!).Distinct().Order().ToList();
+        _tarama = await Servis.TaramaBilgisiAsync();
+    }
+
+    private async Task TaraAsync()
+    {
+        _taraniyor = true;
+        try
+        {
+            var mesaj = await Servis.TaraAsync();
+            Snackbar.Add(mesaj, mesaj.StartsWith("Fiix taranamadı", StringComparison.Ordinal) ? Severity.Error : Severity.Info);
+            await YukleAsync();
+        }
+        finally { _taraniyor = false; }
+    }
+
+    private bool _copilotTest;
+    private bool _kodlarYenileniyor;
+
+    private async Task KodlariYenileAsync()
+    {
+        _kodlarYenileniyor = true;
+        try
+        {
+            var mesaj = await Servis.FiixKodlariniYenileAsync();
+            Snackbar.Add(mesaj, mesaj.Contains("okunamadı", StringComparison.Ordinal) ? Severity.Warning : Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Fiix kodları okunamadı: " + ex.Message, Severity.Error);
+        }
+        finally { _kodlarYenileniyor = false; }
+    }
+
+    private async Task CopilotTestAsync()
+    {
+        _copilotTest = true;
+        try
+        {
+            if (!Servis.CopilotHazir)
+            {
+                Snackbar.Add("Copilot açık ama gizli anahtar / token adresi girilmemiş (FiveWhy:Copilot:Gizli).", Severity.Warning);
+                return;
+            }
+            var y = await Servis.CopilotTestAsync();
+            var ozet = y.Metin.Length > 200 ? y.Metin[..200] + "…" : y.Metin;
+            Snackbar.Add(y.Basarili ? $"Ajan {y.Sure.TotalSeconds:0.0} sn'de yanıt verdi: {ozet}" : ozet,
+                y.Basarili ? Severity.Success : Severity.Error);
+        }
+        finally { _copilotTest = false; }
+    }
+
+    private void Yenile() => _ = InvokeAsync(async () =>
+    {
+        await YukleAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Servis.Degisti -= Yenile;
+}

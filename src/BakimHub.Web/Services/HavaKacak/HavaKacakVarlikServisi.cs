@@ -18,14 +18,18 @@ public enum VarlikTuru
 public sealed record VarlikDugumu(long Id, long? UstId, string Ad, string? Kod, VarlikTuru Tur, long? SiteId);
 
 /// <summary>
-/// Kısım (Mixing, Building, Curing …): makineleri doğrudan içeren ağaç düğümü. <see cref="Alan"/> üstteki bölge
-/// (ör. Main Production, Utilities); kısım doğrudan bölgenin kendisiyse (R&amp;D, Facilities) boştur.
+/// Kısım (Banbury, Konfeksiyon, Pişirme …): makineleri doğrudan içeren Fiix düğümü ya da Hub'da tek kısım olarak
+/// birleştirilen birkaç düğüm (ör. Soğuk YM = Semi Finishing - Textile + Bead Machines + Cutting).
+/// <see cref="Ad"/> Hub'daki adıdır (<see cref="KisimAdlari"/>); Fiix'teki adlar <see cref="Dugumler"/> içinde durur.
+/// <see cref="Id"/> grubun en küçük Fiix id'sidir (sabit kalır).
 /// </summary>
-public sealed record VarlikKisim(VarlikDugumu Dugum, string? Alan)
+public sealed record VarlikKisim(long Id, string Ad, IReadOnlyList<VarlikDugumu> Dugumler, string? Alan, int Sira)
 {
-    public long Id => Dugum.Id;
-    public string Ad => Dugum.Ad;
-    public string Etiket => Alan is null ? Dugum.Ad : $"{Alan} › {Dugum.Ad}";
+    public VarlikDugumu Dugum => Dugumler[0];
+    /// <summary>Hub'da gösterilen ad (eski kullanım için).</summary>
+    public string Etiket => Ad;
+    /// <summary>Fiix'teki ad(lar): "Semi Finishing - Textile, Semi Finishing - Cutting".</summary>
+    public string FiixAdlari => string.Join(", ", Dugumler.Select(d => d.Ad));
 }
 
 /// <summary>Kısım → makine → alt ekipman konumu (seçim kutularını doldurmak için).</summary>
@@ -360,8 +364,28 @@ public sealed class HavaKacakVarlikServisi(
             return yol;
         }
 
+        /// <summary>Fiix adlarıyla yol (Fiix'e giden metinler ve kayıt için).</summary>
         public string YolMetni(long id, bool tesisHaric = true)
             => string.Join(" › ", Yol(id).Where(d => !tesisHaric || d.Tur != VarlikTuru.Tesis || d.Id == id).Select(d => d.Ad));
+
+        /// <summary>
+        /// Hub'da gösterilen yol: kısmın Hub adıyla başlar ("Pişirme › VUL-01 › Motor"). Kısım dışındaki düğümlerde Fiix yolu.
+        /// </summary>
+        public string GorunenYol(long id)
+        {
+            var yol = Yol(id);
+            _ = Kisimlar;
+            var i = yol.FindLastIndex(d => _kisimIle!.ContainsKey(d.Id));
+            if (i < 0) return YolMetni(id);
+            return string.Join(" › ", new[] { _kisimIle![yol[i].Id].Ad }.Concat(yol.Skip(i + 1).Select(d => d.Ad)));
+        }
+
+        /// <summary>Düğümün Hub'daki adı: kısım düğümüyse kısmın Hub adı, değilse Fiix adı.</summary>
+        public string GorunenAd(VarlikDugumu d)
+        {
+            _ = Kisimlar;
+            return _kisimIle!.TryGetValue(d.Id, out var k) ? k.Ad : d.Ad;
+        }
 
         /// <summary>Üstü ekipman olan ekipman "alt ekipman"dır.</summary>
         public bool AltEkipmanMi(VarlikDugumu d)
@@ -376,7 +400,7 @@ public sealed class HavaKacakVarlikServisi(
         /// <summary>
         /// Kısımlar: makineleri doğrudan içeren düğümler. Başlangıç seviyesinin (tesis) altındaki bölgelerden inilerek bulunur:
         /// çocuklarının alt ağaç yüksekliği medyanı 3 ya da daha azsa (çocukları makine) düğüm kısımdır; değilse ya da tek
-        /// çocuğu varsa bir seviye daha inilir. Örnek: Main Production → Mixing / Building / Curing, Utilities → THERMAL PLANT,
+        /// çocuğu varsa bir seviye daha inilir. Örnek (Fiix adlarıyla): Main Production → Mixing / Building / Curing, Utilities → THERMAL PLANT,
         /// Semi Finishing → Semi Finishing - Cutting; R&amp;D ve Facilities doğrudan makine / atölye içerdiği için kendisi kısımdır.
         /// </summary>
         public IReadOnlyList<VarlikKisim> Kisimlar
@@ -388,17 +412,34 @@ public sealed class HavaKacakVarlikServisi(
                 {
                     if (_kisimlar is not null) return _kisimlar;
                     var liste = KisimlariBul();
-                    _kisimIle = liste.GroupBy(k => k.Id).ToDictionary(g => g.Key, g => g.First());
+                    // Kısmın her Fiix düğümü kısma götürür (birleşik kısımlar)
+                    _kisimIle = liste.SelectMany(k => k.Dugumler.Select(d => (d.Id, k)))
+                        .GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First().k);
                     _kisimlar = liste;
                     return liste;
                 }
             }
         }
 
+        /// <summary>Kısım id'si ya da kısma ait herhangi bir Fiix düğümünün id'si ile.</summary>
         public VarlikKisim? KisimBul(long kisimId) => Kisimlar.Count > 0 && _kisimIle!.TryGetValue(kisimId, out var k) ? k : null;
 
-        /// <summary>Kısmın makineleri (doğrudan çocukları), ada göre.</summary>
-        public IReadOnlyList<VarlikDugumu> Makineler(long kisimId) => Cocuklar(kisimId);
+        /// <summary>Kısmın makineleri (kısma ait Fiix düğümlerinin doğrudan çocukları), ada göre.</summary>
+        public IReadOnlyList<VarlikDugumu> Makineler(long kisimId)
+        {
+            var k = KisimBul(kisimId);
+            if (k is null || k.Dugumler.Count == 1) return Cocuklar(k?.Dugum.Id ?? kisimId);
+            var liste = k.Dugumler.SelectMany(d => Cocuklar(d.Id)).ToList();
+            liste.Sort(Sirala);
+            return liste;
+        }
+
+        /// <summary>Düğüm bu kısmın altında mı (birleşik kısımlarda herhangi bir Fiix düğümünün altında)?</summary>
+        public bool KisimAltinda(long id, VarlikKisim kisim)
+        {
+            var uyeler = kisim.Dugumler.Select(d => d.Id).ToHashSet();
+            return Yol(id).Any(y => uyeler.Contains(y.Id) && y.Id != id);
+        }
 
         /// <summary>Makinenin altındaki tüm alt ekipmanlar, makineden itibaren yollarıyla ("Motor", "Gövde › Motor").</summary>
         public List<(VarlikDugumu Dugum, string Yol)> AltEkipmanlar(long makineId)
@@ -443,7 +484,7 @@ public sealed class HavaKacakVarlikServisi(
 
         private List<VarlikKisim> KisimlariBul()
         {
-            var sonuc = new List<VarlikKisim>();
+            var bulunan = new List<(VarlikDugumu Dugum, string? Alan)>();
             void Incele(VarlikDugumu d, string? alan, int derinlik)
             {
                 var cocuklar = Cocuklar(d.Id);
@@ -456,11 +497,21 @@ public sealed class HavaKacakVarlikServisi(
                     foreach (var c in cocuklar) Incele(c, alan ?? d.Ad, derinlik + 1);
                     return;
                 }
-                sonuc.Add(new VarlikKisim(d, alan));
+                bulunan.Add((d, alan));
             }
             foreach (var bolge in Cocuklar(BaslangicUstu())) Incele(bolge, null, 0);
-            return sonuc
-                .OrderBy(k => k.Alan ?? k.Ad, TrSira)
+
+            // Hub adlarına çevir; aynı Hub adına bağlanan Fiix kısımlarını birleştir (KisimAdlari)
+            return bulunan
+                .GroupBy(x => KisimAdlari.Bul(x.Dugum.Ad)?.Ad ?? "\u0000" + x.Dugum.Id) // eşleşmeyen tek başına kalır
+                .Select(g =>
+                {
+                    var tanim = KisimAdlari.Bul(g.First().Dugum.Ad);
+                    var uyeler = g.Select(x => x.Dugum).OrderBy(d => d.Id).ToList();
+                    return new VarlikKisim(uyeler[0].Id, tanim?.Ad ?? uyeler[0].Ad, uyeler, g.First().Alan, tanim?.Sira ?? 1000);
+                })
+                .OrderBy(k => k.Sira)
+                .ThenBy(k => k.Alan ?? k.Ad, TrSira)
                 .ThenBy(k => k.Ad, TrSira)
                 .ToList();
         }

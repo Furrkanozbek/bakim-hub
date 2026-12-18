@@ -1,0 +1,449 @@
+@page "/5-why-analiz/{Id:int}"
+@attribute [Authorize]
+@inject FiveWhyServisi Servis
+@inject KullaniciTipiServisi Tipler
+@inject AuditService Audit
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>5 Why analizi #@Id · Bakım Uygulamaları</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.ArrowBack" Href="5-why-analiz" Class="mb-2">
+        5 Why analizleri
+    </MudButton>
+
+    @if (_yukleniyor)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_a is null)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">Analiz bulunamadı ya da bu kısmın analizlerini görme yetkiniz yok.</MudAlert>
+    }
+    else
+    {
+        var duzenlenebilir = _a.Acik;
+        <header class="hub-baslik">
+            <div class="hub-baslik-ust">@(_a.KisimAdi ?? "Kısım bilinmiyor") · @_a.Disiplin · Analiz #@_a.Id</div>
+            <h1>@(_a.MakineAdi ?? _a.VarlikAdi ?? "Ekipman bilinmiyor")</h1>
+            <p>
+                <b>@FwGorunum.Sure(_a.DurusDakika)</b> duruş · @FwGorunum.Tarih(_a.DurusBaslangic) → @FwGorunum.Tarih(_a.DurusBitis)
+                · <span class="fw-durum" style="--fw-renk:@FwGorunum.DurumRengi(_a.Durum)">@FwGorunum.DurumMetni(_a.Durum)</span>
+            </p>
+            <span class="hub-slash" aria-hidden="true"></span>
+        </header>
+
+
+        <div class="fw-izgara">
+            @* ---------------- Analiz formu ---------------- *@
+            <section class="fw-form">
+                @if (!string.IsNullOrEmpty(_a.OneriKaynagi) && _a.Durum != AnalizDurumu.Tamamlandi)
+                {
+                    <div class="fw-oneri-notu">
+                        Önceden dolduruldu: @_a.OneriKaynagi. Kontrol edip düzeltin.
+                    </div>
+                }
+
+                <h2 class="fw-baslik">Problem</h2>
+                <MudTextField @bind-Value="_a.ProblemTanimi" Label="Problem tanımı (ne oldu?)" Variant="Variant.Outlined"
+                              Lines="2" AutoGrow="true" MaxLength="500" ReadOnly="!duzenlenebilir" />
+
+                <h2 class="fw-baslik">5 Neden</h2>
+                <p class="fw-yardim">
+                    Ekip girer: her satır, bir üstteki cevabın nedenidir. Analizi tamamlamak için en az @EnAzNeden neden gerekir.
+                </p>
+                <ol class="fw-zincir">
+                    @for (var i = 0; i < 5; i++)
+                    {
+                        var sira = i;
+                        <li>
+                            <span class="fw-no">@(sira + 1)</span>
+                            <MudTextField T="string" Value="@NedenAl(sira)" ValueChanged="@(v => NedenYaz(sira, v))"
+                                          Label="@(sira == 0 ? "Neden oldu?" : "Bu neden oldu?")"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="500"
+                                          ReadOnly="!duzenlenebilir" Class="flex-grow-1" />
+                        </li>
+                    }
+                </ol>
+
+                @if (duzenlenebilir && Servis.CopilotHazir)
+                {
+                    <div class="fw-copilot-cubuk">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Psychology"
+                                   Disabled="@(_mesgul || _copilotSoruluyor || NedenSayisi < 2)" OnClick="CopilotSorAsync">
+                            @(_copilotSoruluyor ? "Copilot değerlendiriyor…" : "Copilot ile kök neden ve kodları bul")
+                        </MudButton>
+                        <span class="hub-muted">
+                            @(NedenSayisi < 2 ? "En az 2 neden girince açılır." : "Zincirinize bakarak kök neden, kodlar, neden / çözüm açıklaması ve önleyici önerir.")
+                        </span>
+                    </div>
+                }
+
+                <h2 class="fw-baslik">Kök neden ve sınıflandırma</h2>
+                <MudTextField @bind-Value="_a.KokNeden" Label="Kök neden" Variant="Variant.Outlined"
+                              MaxLength="500" ReadOnly="!duzenlenebilir"
+                              HelperText="Tekrarı önlemek için değiştirilmesi gereken sistem / yöntem (genellikle son neden)." />
+                @if (duzenlenebilir && string.IsNullOrWhiteSpace(_a.KokNeden) && SonNeden is not null)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => _a.KokNeden = SonNeden)">
+                        Son nedeni kök neden yap
+                    </MudButton>
+                }
+                <div class="fw-kodlar">
+                    <MudSelect T="string" @bind-Value="_a.KokNedenKategorisi" Label="Kategori (6M)" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Clearable="true" ReadOnly="!duzenlenebilir">
+                        @foreach (var kat in FiveWhyOnerici.Kategoriler)
+                        {
+                            <MudSelectItem T="string" Value="@kat">@kat</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudAutocomplete T="string" @bind-Value="_a.ProblemKodu" Label="Problem kodu" Variant="Variant.Outlined"
+                                     Margin="Margin.Dense" SearchFunc="ProblemAra" CoerceValue="true" CoerceText="false"
+                                     Clearable="true" MaxItems="50" ReadOnly="!duzenlenebilir" />
+                    <MudAutocomplete T="string" @bind-Value="_a.NedenKodu" Label="Neden kodu" Variant="Variant.Outlined"
+                                     Margin="Margin.Dense" SearchFunc="NedenAra" CoerceValue="true" CoerceText="false"
+                                     Clearable="true" MaxItems="50" ReadOnly="!duzenlenebilir" />
+                    <MudAutocomplete T="string" @bind-Value="_a.AksiyonKodu" Label="Aksiyon kodu" Variant="Variant.Outlined"
+                                     Margin="Margin.Dense" SearchFunc="AksiyonAra" CoerceValue="true" CoerceText="false"
+                                     Clearable="true" MaxItems="50" ReadOnly="!duzenlenebilir" />
+                </div>
+                <MudTextField @bind-Value="_a.NedenAciklamasi" Label="Neden açıklaması (kısa)" Variant="Variant.Outlined"
+                              MaxLength="250" ReadOnly="!duzenlenebilir" Class="mt-3"
+                              HelperText="@(FiixeYazilir ? "Tamamlanınca Fiix'teki 'Neden' alanına yazılır (Fiix'te boşsa)." : "Arızanın teknik nedeni, tek cümle.")" />
+
+                <h2 class="fw-baslik">Çözüm</h2>
+                <MudTextField @bind-Value="_a.Cozum" Label="Yapılan çözüm (arıza nasıl giderildi?)" Variant="Variant.Outlined"
+                              Lines="2" AutoGrow="true" MaxLength="1000" ReadOnly="!duzenlenebilir"
+                              HelperText="@(FiixeYazilir ? "Tamamlanınca Fiix'teki 'Çözüm' alanına kısaltılarak yazılır (Fiix'te boşsa)." : null)" />
+                <MudTextField @bind-Value="_a.OnleyiciFaaliyet" Label="Önleyici / kalıcı faaliyet (tekrarı nasıl önlenir?)"
+                              Variant="Variant.Outlined" Lines="2" AutoGrow="true" MaxLength="1000" Class="mt-3"
+                              ReadOnly="!duzenlenebilir" />
+                <div class="d-flex flex-wrap gap-3 mt-3">
+                    <MudTextField @bind-Value="_a.Sorumlu" Label="Sorumlu" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  MaxLength="150" ReadOnly="!duzenlenebilir" Style="min-width:220px" />
+                    <MudDatePicker @bind-Date="_a.Termin" Label="Termin" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   DateFormat="dd.MM.yyyy" ReadOnly="!duzenlenebilir" Editable="true" Style="max-width:200px" />
+                </div>
+                <MudTextField @bind-Value="_a.Not" Label="Not" Variant="Variant.Outlined" Lines="2" AutoGrow="true"
+                              MaxLength="1000" Class="mt-3" ReadOnly="!duzenlenebilir" />
+
+                <div class="fw-cubuk">
+                    @if (duzenlenebilir)
+                    {
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Download"
+                                   Disabled="_mesgul" OnClick="FiixtenDoldur">Problem ve çözümü Fiix'ten al</MudButton>
+                        <MudButton Variant="Variant.Text" Disabled="_mesgul" OnClick="GerekYokAsync">Analiz gerekmez</MudButton>
+                        <MudSpacer />
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_mesgul"
+                                   OnClick="@(() => KaydetAsync(false))">Kaydet</MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="_mesgul"
+                                   StartIcon="@Icons.Material.Outlined.TaskAlt" OnClick="@(() => KaydetAsync(true))">Analizi tamamla</MudButton>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="hub-muted">
+                            @if (_a.Durum == AnalizDurumu.Tamamlandi)
+                            {
+                                <span>@_a.TamamlayanAdi tarafından @FwGorunum.Tarih(_a.TamamlanmaZamani) tarihinde tamamlandı.</span>
+                                @if (!string.IsNullOrEmpty(_a.FiixYazimMesaji))
+                                {
+                                    <span class="d-block">Fiix: @_a.FiixYazimMesaji</span>
+                                }
+                            }
+                            else
+                            {
+                                <span>Analiz gerekmez olarak işaretlendi (@_a.GuncelleyenAdi).</span>
+                            }
+                        </MudText>
+                        <MudSpacer />
+                        @if (_a.Durum == AnalizDurumu.Tamamlandi && FiixeYazilir && _a.FiixIsEmriId is not null)
+                        {
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="_mesgul"
+                                       StartIcon="@Icons.Material.Outlined.Upload" OnClick="FiixeYazAsync">
+                                @(_a.FiixYazimZamani is null ? "Fiix'e yaz" : "Fiix'e tekrar yaz")
+                            </MudButton>
+                        }
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_mesgul"
+                                   StartIcon="@Icons.Material.Outlined.LockOpen" OnClick="YenidenAcAsync">Yeniden aç</MudButton>
+                    }
+                </div>
+            </section>
+
+            @* ---------------- Copilot önerisi, Fiix bilgisi ve benzerler ---------------- *@
+            <aside class="fw-yan">
+                @if (_copilotSoruluyor)
+                {
+                    <section class="fw-kart fw-copilot">
+                        <h2 class="fw-baslik">@Servis.CopilotAdi</h2>
+                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                        <p class="hub-muted fw-copilot-not">5 Neden zinciriniz ajana gönderildi; yanıt genellikle 5-20 saniye sürer.</p>
+                    </section>
+                }
+                else if (_copilotOneri is not null && duzenlenebilir)
+                {
+                    <section class="fw-kart fw-copilot">
+                        <h2 class="fw-baslik">@Servis.CopilotAdi önerisi</h2>
+                        <dl class="fw-kv">
+                            <dt>Kök neden</dt><dd>@(_copilotOneri.KokNeden ?? "—")</dd>
+                            <dt>Kategori</dt><dd>@(_copilotOneri.Kategori ?? "—")</dd>
+                            <dt>Problem kodu</dt><dd>@(_copilotOneri.ProblemKodu ?? "—")</dd>
+                            <dt>Neden kodu</dt><dd>@(_copilotOneri.NedenKodu ?? "—")</dd>
+                            <dt>Aksiyon kodu</dt><dd>@(_copilotOneri.AksiyonKodu ?? "—")</dd>
+                            <dt>Neden açıklaması</dt><dd>@(_copilotOneri.NedenAciklamasi ?? "—")</dd>
+                            <dt>Çözüm</dt><dd>@(_copilotOneri.Cozum ?? "—")</dd>
+                            <dt>Önleyici</dt><dd>@(_copilotOneri.Onleyici ?? "—")</dd>
+                        </dl>
+                        @if (_copilotOneri.Uyarilar.Count > 0)
+                        {
+                            <h3 class="fw-alt-baslik">Zincir hakkında</h3>
+                            <ul class="fw-copilot-uyari">
+                                @foreach (var cpUyari in _copilotOneri.Uyarilar)
+                                {
+                                    <li>@cpUyari</li>
+                                }
+                            </ul>
+                        }
+                        <div class="d-flex flex-wrap gap-2 mt-3">
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
+                                       OnClick="@(() => CopilotYaz(false))">Boş alanlara yaz</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                       OnClick="@(() => CopilotYaz(true))">Tümünü yaz</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _copilotOneri = null)">Kapat</MudButton>
+                        </div>
+                        <p class="hub-muted fw-copilot-not">Yapay zekâ önerisidir; 5 Neden'e dokunmaz. Forma yazdıktan sonra kontrol edin.</p>
+                    </section>
+                }
+
+                <section class="fw-kart">
+                    <h2 class="fw-baslik">Fiix'teki kayıt</h2>
+                    <dl class="fw-kv">
+                        <dt>İş emri</dt><dd>@(_a.IsEmriKodu ?? "—")</dd>
+                        <dt>Bakım tipi</dt><dd>@(_a.BakimTipi ?? "—")</dd>
+                        <dt>Ekipman</dt><dd>@(_a.VarlikAdi ?? "—")@(string.IsNullOrEmpty(_a.VarlikKodu) ? "" : $" ({_a.VarlikKodu})")</dd>
+                        <dt>Süre kaynağı</dt><dd>@_a.SureKaynagi</dd>
+                        @if (!string.IsNullOrEmpty(_a.FiixDurusNedeni))
+                        {
+                            <dt>Duruş nedeni</dt><dd>@_a.FiixDurusNedeni</dd>
+                        }
+                    </dl>
+                    <h3 class="fw-alt-baslik">Açıklama</h3>
+                    <p class="fw-metin">@(_a.ArizaAciklamasi ?? "—")</p>
+                    <dl class="fw-kv">
+                        <dt>Problem kodu</dt><dd>@(_a.FiixProblemKodu ?? "—")</dd>
+                        <dt>Neden</dt><dd>@(_a.FiixNeden ?? "—")</dd>
+                        <dt>Neden kodu</dt><dd>@(_a.FiixNedenKodu ?? "—")</dd>
+                        <dt>Aksiyon kodu</dt><dd>@(_a.FiixAksiyonKodu ?? "—")</dd>
+                        <dt>Çözüm</dt><dd>@(_a.FiixCozum ?? "—")</dd>
+                    </dl>
+                    <h3 class="fw-alt-baslik">Tamamlama notları</h3>
+                    <p class="fw-metin">@(_a.FiixTamamlamaNotu ?? "—")</p>
+                </section>
+
+                <section class="fw-kart">
+                    <h2 class="fw-baslik">Benzer analizler</h2>
+                    @if (_oneri is null || _oneri.Benzerler.Count == 0)
+                    {
+                        <p class="hub-muted" style="font-size:.85rem;margin:0">Henüz benzer, tamamlanmış analiz yok.</p>
+                    }
+                    else
+                    {
+                        @foreach (var b in _oneri.Benzerler)
+                        {
+                            <div class="fw-benzer">
+                                <div class="d-flex align-center gap-2">
+                                    <a href="@($"5-why-analiz/{b.Analiz.Id}")"><b>#@b.Analiz.Id · @(b.Analiz.MakineAdi ?? b.Analiz.VarlikAdi)</b></a>
+                                    <span class="hub-muted" style="font-size:.78rem">%@((b.Skor * 100).ToString("0")) benzer</span>
+                                </div>
+                                <div style="font-size:.84rem">Kök neden: @FwGorunum.Kisa(b.Analiz.KokNeden, 140)</div>
+                                <div class="hub-muted" style="font-size:.8rem">
+                                    @(b.Analiz.KokNedenKategorisi ?? "Kategori yok") · Aksiyon: @(b.Analiz.AksiyonKodu ?? "—")
+                                </div>
+                                <div class="hub-muted" style="font-size:.8rem">Önleyici: @FwGorunum.Kisa(b.Analiz.OnleyiciFaaliyet, 140)</div>
+                            </div>
+                        }
+                    }
+                </section>
+            </aside>
+        </div>
+    }
+</MudContainer>
+
+@code {
+    [Parameter] public int Id { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private FiveWhyAnalizi? _a;
+    private AnalizOnerisi? _oneri;
+    private KodListeleri _kodlar = KodListeleri.Bos;
+    private KokNedenOnerisi? _copilotOneri;
+    private bool _copilotSoruluyor;
+    private bool _yukleniyor = true;
+    private bool _mesgul;
+    private ClaimsPrincipal _user = new();
+
+    private int EnAzNeden => Math.Clamp(Servis.Ayar.EnAzNedenSayisi, 1, 5);
+    private bool FiixeYazilir => Servis.Ayar.FiixeYaz;
+    private int NedenSayisi => _a?.Nedenler().Count(n => !string.IsNullOrWhiteSpace(n)) ?? 0;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _yukleniyor = true;
+        _copilotOneri = null;
+        _user = (await AuthState).User;
+        var kapsam = await Tipler.AnalizKapsamiAsync(_user);
+        _a = await Servis.GetirAsync(Id);
+        if (_a is not null && !kapsam.Gorur(_a.KisimAdi, _a.Disiplin)) _a = null;
+        _oneri = _a is null ? null : await Servis.OneriAsync(_a);
+        _kodlar = _a is null ? KodListeleri.Bos : await Servis.KodListeleriAsync();
+        _yukleniyor = false;
+    }
+
+    private string? NedenAl(int i) => i switch
+    {
+        0 => _a!.Neden1, 1 => _a!.Neden2, 2 => _a!.Neden3, 3 => _a!.Neden4, _ => _a!.Neden5
+    };
+
+    private void NedenYaz(int i, string? v)
+    {
+        switch (i)
+        {
+            case 0: _a!.Neden1 = v; break;
+            case 1: _a!.Neden2 = v; break;
+            case 2: _a!.Neden3 = v; break;
+            case 3: _a!.Neden4 = v; break;
+            default: _a!.Neden5 = v; break;
+        }
+    }
+
+    private string? SonNeden => _a?.Nedenler().LastOrDefault(n => !string.IsNullOrWhiteSpace(n));
+
+    // ---- Kod listeleri (listede olmayan kod da yazılabilir) ----
+    private Task<IEnumerable<string>> ProblemAra(string metin, CancellationToken iptal) => Ara(_kodlar.Problem, metin);
+    private Task<IEnumerable<string>> NedenAra(string metin, CancellationToken iptal) => Ara(_kodlar.Neden, metin);
+    private Task<IEnumerable<string>> AksiyonAra(string metin, CancellationToken iptal) => Ara(_kodlar.Aksiyon, metin);
+
+    private static Task<IEnumerable<string>> Ara(List<string> liste, string? metin) =>
+        Task.FromResult(string.IsNullOrWhiteSpace(metin)
+            ? liste.AsEnumerable()
+            : liste.Where(k => k.Contains(metin.Trim(), StringComparison.CurrentCultureIgnoreCase)));
+
+    // ---- Doldurma ----
+    private void FiixtenDoldur()
+    {
+        if (_a is null || _oneri is null) return;
+        var degisti = FiveWhyOnerici.BoslariDoldur(_a, _oneri);
+        Snackbar.Add(degisti ? "Problem / çözüm Fiix'ten alındı; kontrol edip kaydedin." : "Doldurulacak boş alan ya da Fiix bilgisi yok.",
+            degisti ? Severity.Success : Severity.Info);
+    }
+
+    private async Task CopilotSorAsync()
+    {
+        if (_a is null) return;
+        _copilotSoruluyor = true;
+        _copilotOneri = null;
+        try
+        {
+            var (oneri, mesaj) = await Servis.CopilotOneriAsync(_a);
+            _copilotOneri = oneri;
+            Snackbar.Add(mesaj, oneri is null ? Severity.Warning : Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Copilot'a sorulamadı: " + ex.Message, Severity.Error);
+        }
+        finally { _copilotSoruluyor = false; }
+    }
+
+    private void CopilotYaz(bool uzerineYaz)
+    {
+        if (_a is null || _copilotOneri is null) return;
+        var degisti = FiveWhyOnerici.KokNedeniYaz(_a, _copilotOneri, uzerineYaz);
+        var mesaj = degisti ? "Öneri forma yazıldı; kontrol edip kaydedin."
+            : uzerineYaz ? "Değişen alan yok." : "Boş alan yok. Hepsini değiştirmek için \"Tümünü yaz\".";
+        Snackbar.Add(mesaj, degisti ? Severity.Success : Severity.Info);
+    }
+
+    // ---- Kayıt ----
+    private async Task KaydetAsync(bool tamamla)
+    {
+        if (_a is null) return;
+        _mesgul = true;
+        try
+        {
+            var ad = ClaimsExtensions.GetDisplayName(_user);
+            await Servis.KaydetAsync(_a, ad, tamamla);
+            if (!tamamla)
+            {
+                Snackbar.Add("Kaydedildi.", Severity.Success);
+                _a = await Servis.GetirAsync(_a.Id);
+                return;
+            }
+
+            Snackbar.Add("Analiz tamamlandı.", Severity.Success);
+            string? fiixNotu = null;
+            if (FiixeYazilir && _a.FiixIsEmriId is not null)
+            {
+                var sonuc = await Servis.FiixeYazAsync(_a.Id);
+                fiixNotu = sonuc.Mesaj;
+                Snackbar.Add(sonuc.Mesaj, sonuc.Yazildi ? Severity.Success : sonuc.Basarili ? Severity.Info : Severity.Warning);
+            }
+            await Audit.LogAsync(AuditAction.FiveWhyAnaliziTamamlandi, _user.GetUserId(), _user.Identity?.Name,
+                details: $"5 Why analizi #{_a.Id} · {_a.KisimAdi} · {_a.MakineAdi} · {_a.DurusDakika} dk · kök neden: {_a.KokNeden} · neden kodu: {_a.NedenKodu} · aksiyon: {_a.AksiyonKodu}"
+                         + (fiixNotu is null ? "" : $" · Fiix: {fiixNotu}"));
+            Nav.NavigateTo("5-why-analiz");
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Kaydedilemedi: " + ex.Message, Severity.Error);
+        }
+        finally { _mesgul = false; }
+    }
+
+    private async Task FiixeYazAsync()
+    {
+        if (_a is null) return;
+        _mesgul = true;
+        try
+        {
+            var sonuc = await Servis.FiixeYazAsync(_a.Id);
+            Snackbar.Add(sonuc.Mesaj, sonuc.Yazildi ? Severity.Success : sonuc.Basarili ? Severity.Info : Severity.Warning);
+            _a = await Servis.GetirAsync(_a.Id);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Fiix'e yazılamadı: " + ex.Message, Severity.Error);
+        }
+        finally { _mesgul = false; }
+    }
+
+    private async Task GerekYokAsync()
+    {
+        if (_a is null) return;
+        _mesgul = true;
+        try
+        {
+            await Servis.DurumAyarlaAsync(_a.Id, AnalizDurumu.GerekYok, ClaimsExtensions.GetDisplayName(_user), _a.Not);
+            Snackbar.Add("\"Analiz gerekmez\" olarak işaretlendi.", Severity.Info);
+            Nav.NavigateTo("5-why-analiz");
+        }
+        finally { _mesgul = false; }
+    }
+
+    private async Task YenidenAcAsync()
+    {
+        if (_a is null) return;
+        _mesgul = true;
+        try
+        {
+            await Servis.DurumAyarlaAsync(_a.Id, AnalizDurumu.Taslak, ClaimsExtensions.GetDisplayName(_user), null);
+            _a = await Servis.GetirAsync(_a.Id);
+            Snackbar.Add("Analiz yeniden açıldı.", Severity.Info);
+        }
+        finally { _mesgul = false; }
+    }
+}

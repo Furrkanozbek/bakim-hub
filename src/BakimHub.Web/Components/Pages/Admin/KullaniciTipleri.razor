@@ -1,0 +1,292 @@
+@page "/admin/kullanici-tipleri"
+@inject KullaniciTipiServisi TipServisi
+@inject AppCatalogService Catalog
+@inject AuditService Audit
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Kullanıcı tipleri · Yönetim</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
+    <header class="hub-baslik sag-butonlu">
+        <div class="hub-baslik-ust">Yönetim paneli</div>
+        <h1>Kullanıcı tipleri</h1>
+        <p>Her tipte hangi modüllerin açık olduğunu belirleyin. Değişiklik o tipteki herkese anında uygulanır.</p>
+        <div class="hub-baslik-sag">
+            <MudButton Href="admin/users" Variant="Variant.Outlined" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Outlined.People">Kullanıcılar</MudButton>
+        </div>
+    </header>
+
+    @if (_tipler is null || _uygulamalar is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <div class="hub-tip-tablo-kap">
+            <table class="hub-tip-tablo">
+                <thead>
+                    <tr>
+                        <th class="hub-tip-ad">Kullanıcı tipi</th>
+                        <th class="hub-tip-sayi">Kişi</th>
+                        @foreach (var a in _uygulamalar)
+                        {
+                            <th class="hub-tip-modul" title="@a.Description">
+                                <span>@a.Name</span>
+                                @if (!a.IsActive)
+                                {
+                                    <small>(pasif)</small>
+                                }
+                            </th>
+                        }
+                        @foreach (var y in KullaniciTipiServisi.IslemYetkileri)
+                        {
+                            <th class="hub-tip-modul hub-tip-yetki" title="@y.Aciklama">
+                                <span>@y.Ad</span>
+                                <small>işlem yetkisi</small>
+                            </th>
+                        }
+                        <th class="hub-tip-modul hub-tip-yetki hub-tip-analiz" title="Bu tipteki kişilere hangi kısımların 1 saati geçen duruş analizleri düşer">
+                            <span>5 Why analizi kısımları</span>
+                            <small>Mekanik / Elektronik tip adından</small>
+                        </th>
+                        <th class="hub-tip-islem"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in _tipler)
+                    {
+                        <tr class="@(t.Yonetici ? "yonetici" : "")">
+                            <td class="hub-tip-ad">
+                                <b>@t.Ad</b>
+                                @if (t.Yonetici)
+                                {
+                                    <div class="hub-tip-not">Yönetim paneline erişir</div>
+                                }
+                            </td>
+                            <td class="hub-tip-sayi">@t.KullaniciSayisi</td>
+                            @foreach (var a in _uygulamalar)
+                            {
+                                var acik = t.UygulamaIdleri.Contains(a.Id);
+                                <td class="hub-tip-modul">
+                                    <MudCheckBox T="bool" Value="acik" Color="Color.Primary" Dense="true"
+                                                 Disabled="_mesgul"
+                                                 ValueChanged="(bool v) => ModulAsync(t, a, v)"
+                                                 aria-label="@($"{t.Ad} · {a.Name}")" />
+                                </td>
+                            }
+                            @foreach (var y in KullaniciTipiServisi.IslemYetkileri)
+                            {
+                                <td class="hub-tip-modul hub-tip-yetki">
+                                    @if (t.Yonetici)
+                                    {
+                                        <MudCheckBox T="bool" Value="true" Disabled="true" Dense="true"
+                                                     title="Yöneticiler her zaman yapabilir" />
+                                    }
+                                    else
+                                    {
+                                        <MudCheckBox T="bool" Value="@t.Yetkiler.Contains(y.Kod)" Color="Color.Primary" Dense="true"
+                                                     Disabled="_mesgul"
+                                                     ValueChanged="(bool v) => YetkiAsync(t, y.Kod, y.Ad, v)"
+                                                     aria-label="@($"{t.Ad} · {y.Ad}")" />
+                                    }
+                                </td>
+                            }
+                            <td class="hub-tip-modul hub-tip-yetki hub-tip-analiz">
+                                @if (t.Yonetici)
+                                {
+                                    <span class="hub-muted" style="font-size:.8rem">Hepsi</span>
+                                }
+                                else
+                                {
+                                    <MudSelect T="string" MultiSelection="true" SelectedValues="@t.AnalizKisimlari"
+                                               SelectedValuesChanged="@((IEnumerable<string?> v) => AnalizKisimAsync(t, v))"
+                                               Placeholder="Yok" Dense="true" Margin="Margin.Dense" Variant="Variant.Text"
+                                               Disabled="_mesgul" aria-label="@($"{t.Ad} · 5 Why analizi kısımları")">
+                                        @foreach (var k in KisimSecenekleri)
+                                        {
+                                            <MudSelectItem T="string" Value="@k">@k</MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                }
+                            </td>
+                            <td class="hub-tip-islem">
+                                <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="Adını değiştir"
+                                               OnClick="() => AdDegistirAsync(t)" />
+                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Color="Color.Error"
+                                               title="@(t.Yonetici ? "Yönetici tipi silinemez" : t.KullaniciSayisi > 0 ? "Önce bu tipteki kullanıcıların tipini değiştirin" : "Tipi sil")"
+                                               Disabled="@(t.Yonetici || t.KullaniciSayisi > 0)"
+                                               OnClick="() => SilAsync(t)" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="d-flex flex-wrap align-center gap-3 mt-5">
+            <MudTextField @bind-Value="_yeniAd" Label="Yeni tip adı" Placeholder="ör. Utilities Mekanik Yönetici"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:360px"
+                          OnKeyDown="@(e => e.Key == "Enter" ? EkleAsync() : Task.CompletedTask)" Immediate="true" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
+                       StartIcon="@Icons.Material.Outlined.Add" Disabled="@(_mesgul || string.IsNullOrWhiteSpace(_yeniAd))"
+                       OnClick="EkleAsync">Tip ekle</MudButton>
+        </div>
+
+        <MudText Typo="Typo.body2" Class="hub-muted mt-5" Style="max-width:820px">
+            Kullanıcının gördüğü modüller = tipinde açık olanlar + kişiye özel ek yetkiler
+            (<a href="admin/users">Kullanıcılar</a> → kişinin modül yetkileri). Kapalı bir modülün adresi doğrudan
+            açılsa da sayfa gösterilmez. Yönetici tipindekiler yönetim paneline erişir ve her modülü açabilir;
+            sol menüde ise yalnız tiplerinde açık olanlar görünür. "BY tamamlama" işlem yetkisi olan tipler BY Olumsuzluk
+            listesindeki Tamamla düğmesini kullanabilir (olumsuzluğu tamamlar ve bağlı Fiix iş emirlerini kapatır).
+            "5 Why analizi kısımları": seçilen kısımlarda 1 saati geçen duruşların analizi bu tipe düşer; tip adında
+            Mekanik ya da Elektronik geçiyorsa yalnız o disiplinin (Fiix bakım tipine göre) analizleri. Kısmı hiçbir tipe
+            atanmamış analizleri yalnız Yöneticiler görür. Modül listesi
+            <a href="admin/applications">Uygulamalar</a> ekranından gelir.
+        </MudText>
+    }
+</MudContainer>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private List<KullaniciTipi>? _tipler;
+    private List<HubApplication>? _uygulamalar;
+    private string? _yeniAd;
+    private bool _mesgul;
+    private ClaimsPrincipal _actor = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthState).User;
+        await YukleAsync();
+    }
+
+    private async Task YukleAsync()
+    {
+        _tipler = await TipServisi.TipleriGetirAsync();
+        _uygulamalar = await Catalog.GetAllAsync();
+    }
+
+    private async Task ModulAsync(KullaniciTipi t, HubApplication a, bool acik)
+    {
+        _mesgul = true;
+        try
+        {
+            await TipServisi.ModulAyarlaAsync(t.Id, a.Id, acik);
+            await Audit.LogAsync(AuditAction.KullaniciTipiDegisti, _actor.GetUserId(), _actor.Identity?.Name,
+                applicationId: a.Id, details: $"{t.Ad} → {a.Name}: {(acik ? "açıldı" : "kapatıldı")} ({t.KullaniciSayisi} kişi)");
+            Snackbar.Add($"{t.Ad}: {a.Name} {(acik ? "açıldı" : "kapatıldı")}.", acik ? Severity.Success : Severity.Info);
+            await YukleAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Kaydedilemedi: {ex.Message}", Severity.Error);
+        }
+        finally { _mesgul = false; }
+    }
+
+    private IEnumerable<string> KisimSecenekleri => BakimHub.Web.Services.HavaKacak.KisimAdlari.HubAdlari
+        .Concat((_tipler ?? new()).SelectMany(x => x.AnalizKisimlari))
+        .Distinct(StringComparer.OrdinalIgnoreCase);
+
+    private async Task AnalizKisimAsync(KullaniciTipi t, IEnumerable<string?> secilen)
+    {
+        var yeni = secilen.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!).ToList();
+        if (yeni.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(t.AnalizKisimlari)) return;
+        _mesgul = true;
+        try
+        {
+            await TipServisi.AnalizKisimlariAyarlaAsync(t.Id, yeni);
+            await Audit.LogAsync(AuditAction.KullaniciTipiDegisti, _actor.GetUserId(), _actor.Identity?.Name,
+                details: $"{t.Ad} → 5 Why analizi kısımları: {(yeni.Count == 0 ? "yok" : string.Join(", ", yeni))}");
+            Snackbar.Add($"{t.Ad}: 5 Why analizi kısımları güncellendi.", Severity.Success);
+            await YukleAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Kaydedilemedi: {ex.Message}", Severity.Error);
+        }
+        finally { _mesgul = false; }
+    }
+
+    private async Task YetkiAsync(KullaniciTipi t, string kod, string ad, bool acik)
+    {
+        _mesgul = true;
+        try
+        {
+            await TipServisi.YetkiAyarlaAsync(t.Id, kod, acik);
+            await Audit.LogAsync(AuditAction.KullaniciTipiDegisti, _actor.GetUserId(), _actor.Identity?.Name,
+                details: $"{t.Ad} → {ad} yetkisi: {(acik ? "verildi" : "kaldırıldı")} ({t.KullaniciSayisi} kişi)");
+            Snackbar.Add($"{t.Ad}: {ad} yetkisi {(acik ? "verildi" : "kaldırıldı")}.", acik ? Severity.Success : Severity.Info);
+            await YukleAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Kaydedilemedi: {ex.Message}", Severity.Error);
+        }
+        finally { _mesgul = false; }
+    }
+
+    private async Task EkleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_yeniAd)) return;
+        _mesgul = true;
+        try
+        {
+            var tip = await TipServisi.EkleAsync(_yeniAd);
+            await Audit.LogAsync(AuditAction.KullaniciTipiDegisti, _actor.GetUserId(), _actor.Identity?.Name,
+                details: $"Yeni tip: {tip.Ad}");
+            Snackbar.Add($"'{tip.Ad}' eklendi. Şimdi açık olacak modülleri işaretleyin.", Severity.Success);
+            _yeniAd = null;
+            await YukleAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally { _mesgul = false; }
+    }
+
+    private async Task AdDegistirAsync(KullaniciTipi t)
+    {
+        var parametreler = new DialogParameters<TipAdiDialog> { { x => x.Ad, t.Ad } };
+        var dialog = await DialogService.ShowAsync<TipAdiDialog>("Tip adını değiştir", parametreler,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
+        var sonuc = await dialog.Result;
+        if (sonuc is null || sonuc.Canceled || sonuc.Data is not string yeniAd) return;
+
+        try
+        {
+            await TipServisi.AdDegistirAsync(t.Id, yeniAd);
+            await Audit.LogAsync(AuditAction.KullaniciTipiDegisti, _actor.GetUserId(), _actor.Identity?.Name,
+                details: $"Tip adı: {t.Ad} → {yeniAd.Trim()}");
+            Snackbar.Add("Tip adı değişti.", Severity.Success);
+            await YukleAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task SilAsync(KullaniciTipi t)
+    {
+        var onay = await DialogService.ShowMessageBox("Tipi sil",
+            $"'{t.Ad}' tipi silinsin mi? Bu işlem geri alınamaz.", yesText: "Sil", cancelText: "Vazgeç");
+        if (onay != true) return;
+        try
+        {
+            await TipServisi.SilAsync(t.Id);
+            await Audit.LogAsync(AuditAction.KullaniciTipiDegisti, _actor.GetUserId(), _actor.Identity?.Name,
+                details: $"Tip silindi: {t.Ad}");
+            Snackbar.Add($"'{t.Ad}' silindi.", Severity.Info);
+            await YukleAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

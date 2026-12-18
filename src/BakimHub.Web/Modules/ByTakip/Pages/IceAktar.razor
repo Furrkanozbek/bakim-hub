@@ -1,7 +1,5 @@
 @page "/by/ice-aktar"
-@implements IDisposable
 @inject IceAktarmaServisi IceAktarma
-@inject KlasorIzleyici Izleyici
 @inject OlumsuzlukServisi Servis
 
 <PageTitle>İçe aktar · BY Olumsuzluk Takip</PageTitle>
@@ -9,7 +7,7 @@
 <div class="sayfa-baslik">
     <div>
         <h1>İçe aktar</h1>
-        <p>OpenWork raporlarını ve mevcut Bakım Takip Excel'ini sisteme aktarın.</p>
+        <p>Veriler normalde Fiix'ten senkronlanır. Buradan OpenWork raporu ya da Bakım Takip Excel'i elle yüklenebilir.</p>
     </div>
 </div>
 
@@ -58,34 +56,6 @@
     <p style="margin-top:12px"><span class="donme"></span> İşleniyor… (model eğitimi birkaç saniye sürebilir)</p>
 }
 
-<div class="kart" style="margin-top:16px">
-    <h2>Otomatik klasör izleme</h2>
-    <div class="izgara izgara-2">
-        <div>
-            <p>İzlenen klasör: <span class="kod">@(Izleyici.Klasor ?? "—")</span>
-                @if (Izleyici.KlasorVar)
-                {
-                    <span class="rozet oncelik-4">bulundu</span>
-                }
-                else
-                {
-                    <span class="rozet oncelik-1">bulunamadı</span>
-                }
-            </p>
-            <p class="kucuk-yazi">Taranan dosyalar: <span class="kod">@Izleyici.Desen</span> (rapor olmayanlar atlanır) · Durum: @(Izleyici.Aktif ? "açık" : "kapalı")
-                · Klasör ve desen <span class="kod">appsettings.json → BYTakip</span> bölümünden değiştirilebilir.</p>
-        </div>
-        <div>
-            <p>@(Izleyici.SonMesaj ?? "Henüz tarama yapılmadı.")</p>
-            @if (Izleyici.SonTarama is { } t)
-            {
-                <p class="kucuk-yazi">Son tarama: @t.ToString("dd.MM.yyyy HH:mm:ss")</p>
-            }
-            <button class="btn" @onclick="SimdiTara" disabled="@_calisiyor">↻ Klasörü şimdi tara</button>
-        </div>
-    </div>
-</div>
-
 <div class="kart">
     <h2>İçe aktarma geçmişi</h2>
     @if (_gecmis.Count == 0)
@@ -132,7 +102,6 @@
 
     protected override async Task OnInitializedAsync()
     {
-        Izleyici.Degisti += Yenile;
         _gecmis = await Servis.SonIceAktarmalarAsync();
     }
 
@@ -190,29 +159,4 @@
         return ms.ToArray();
     }
 
-    private async Task SimdiTara()
-    {
-        _calisiyor = true;
-        _sonuclar.Clear();
-        try
-        {
-            _sonuclar.AddRange(await Izleyici.TaraAsync());
-            if (_sonuclar.Count == 0)
-                _sonuclar.Add(new IceAktarmaSonucu(true, "Klasör", Izleyici.SonMesaj ?? "Yeni dosya yok."));
-        }
-        finally
-        {
-            _calisiyor = false;
-            _gecmis = await Servis.SonIceAktarmalarAsync();
-            Servis.DegistiBildir();
-        }
-    }
-
-    private void Yenile() => _ = InvokeAsync(async () =>
-    {
-        _gecmis = await Servis.SonIceAktarmalarAsync();
-        StateHasChanged();
-    });
-
-    public void Dispose() => Izleyici.Degisti -= Yenile;
 }

@@ -86,7 +86,7 @@
         {
             var d = agac.Bul(id);
             if (d is null) continue;
-            var yol = agac.Yol(id).Where(y => y.Tur != VarlikTuru.Tesis).Select(y => y.Ad).SkipLast(1);
+            var yol = agac.GorunenYol(id).Split(" › ").SkipLast(1); // Hub kısım adlarıyla (Pişirme › …)
             var url = $"{_temel}/hk/{id}";
             _etiketler.Add(new Etiket(url, KisaYaz(url), d.Ad, d.Kod, string.Join(" › ", yol)));
         }

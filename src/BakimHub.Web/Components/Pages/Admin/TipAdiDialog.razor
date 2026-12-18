@@ -1,0 +1,17 @@
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="Ad" Label="Tip adı" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Immediate="true" AutoFocus="true" MaxLength="100" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
+                   Disabled="@(string.IsNullOrWhiteSpace(Ad) || Ad.Trim().Length < 2)"
+                   OnClick="() => MudDialog.Close(DialogResult.Ok(Ad.Trim()))">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public string Ad { get; set; } = "";
+}

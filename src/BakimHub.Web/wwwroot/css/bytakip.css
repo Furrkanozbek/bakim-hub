@@ -390,3 +390,14 @@ html[data-hub-koyu="1"] .by-modul .btn.birincil:hover { background: #D3D5DE; bor
 .by-modul .cip, .by-modul .kod, .by-modul .yigin, .by-modul .skor-cubuk { background: var(--gri-zemin); color: var(--yazi); }
 .by-modul .yukleme-alani { background: var(--zemin-2); border-color: var(--girdi-cizgi); }
 .by-modul .fiix-kapanis { border-left-width: 3px; }
+
+/* Tamamlama penceresi (Olumsuzluklar listesi) */
+.by-modal-arka {
+    position: fixed; inset: 0; z-index: 1500;
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+    background: rgba(15, 18, 38, .45);
+}
+.by-modul .by-modal { width: 100%; max-width: 620px; max-height: calc(100vh - 32px); overflow: auto; margin: 0; border-top: 3px solid var(--vurgu); }
+.by-modul .by-modal h2 { margin: 0 0 6px; font-size: 18px; color: var(--vurgu); }
+.by-modul .btn.basari { background: #3DB28C; border-color: #3DB28C; color: #FFFFFF; }
+.by-modul .btn.basari:hover { background: #33997A; border-color: #33997A; }

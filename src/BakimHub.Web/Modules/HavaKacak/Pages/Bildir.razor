@@ -244,7 +244,7 @@
                 if (_onSecili is not null)
                 {
                     _onSeciliTur = HavaKacakMetinleri.Of(_onSecili.Tur, agac.AltEkipmanMi(_onSecili));
-                    _onSeciliYol = agac.YolMetni(id);
+                    _onSeciliYol = agac.GorunenYol(id);
                 }
             }
             catch (Exception ex) when (ex is FiixApiException or HttpRequestException or TaskCanceledException)

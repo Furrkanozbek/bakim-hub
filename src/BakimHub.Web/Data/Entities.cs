@@ -327,6 +327,8 @@ public enum AuditAction
     UserAccessChanged = 23,
     CredentialUpdated = 24,
     CredentialRemoved = 25,
+    UserDeleted = 26,
+    KullaniciTipiDegisti = 27,
     ApplicationCreated = 30,
     ApplicationUpdated = 31,
     ApplicationDeleted = 32,
@@ -335,7 +337,8 @@ public enum AuditAction
     FiixWorkOrderUpdated = 42,
     ByKayitSilindi = 50,
     HavaKacakBildirildi = 60,
-    FiixIsEmriAcildi = 70
+    FiixIsEmriAcildi = 70,
+    FiveWhyAnaliziTamamlandi = 80
 }
 
 public static class Roles

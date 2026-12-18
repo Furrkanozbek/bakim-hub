@@ -36,16 +36,16 @@ public static class HavaKacakEndpoints
                 dugum = dugum is null ? null : new
                 {
                     id = dugum.Id,
-                    ad = dugum.Ad,
+                    ad = agac.GorunenAd(dugum),
                     kod = dugum.Kod,
                     tur = HavaKacakMetinleri.Of(dugum.Tur, agac.AltEkipmanMi(dugum)),
-                    yol = agac.Yol(dugum.Id).Select(y => new { id = y.Id, ad = y.Ad }),
+                    yol = agac.Yol(dugum.Id).Select(y => new { id = y.Id, ad = agac.GorunenAd(y) }),
                     sonBildirim = await servis.SonBildirimSayisiAsync(dugum.Id)
                 },
                 cocuklar = cocuklar.Select(c => new
                 {
                     id = c.Id,
-                    ad = c.Ad,
+                    ad = agac.GorunenAd(c),
                     kod = c.Kod,
                     tur = HavaKacakMetinleri.Of(c.Tur, agac.AltEkipmanMi(c)),
                     cocukSayisi = agac.CocukSayisi(c.Id)
@@ -63,7 +63,7 @@ public static class HavaKacakEndpoints
             return Results.Json(new
             {
                 hazir = true,
-                kisimlar = agac.Kisimlar.Select(k => new { id = k.Id, ad = k.Ad, alan = k.Alan, makineSayisi = agac.CocukSayisi(k.Id) })
+                kisimlar = agac.Kisimlar.Select(k => new { id = k.Id, ad = k.Ad, makineSayisi = agac.Makineler(k.Id).Count }) // Hub adları (KisimAdlari)
             });
         });
 
@@ -105,10 +105,10 @@ public static class HavaKacakEndpoints
             return Results.Json(agac.Ara(q, 30).Select(d => new
             {
                 id = d.Id,
-                ad = d.Ad,
+                ad = agac.GorunenAd(d),
                 kod = d.Kod,
                 tur = HavaKacakMetinleri.Of(d.Tur, agac.AltEkipmanMi(d)),
-                yol = agac.YolMetni(d.Id),
+                yol = agac.GorunenYol(d.Id),
                 cocukSayisi = agac.CocukSayisi(d.Id)
             }));
         });

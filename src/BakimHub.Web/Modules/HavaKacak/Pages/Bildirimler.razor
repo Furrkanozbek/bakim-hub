@@ -59,8 +59,8 @@
             <MudTd DataLabel="No">@context.Id</MudTd>
             <MudTd DataLabel="Zaman" Style="white-space:nowrap">@DisplayText.LocalTime(context.Zaman)</MudTd>
             <MudTd DataLabel="Yer">
-                <div><b>@context.VarlikAdi</b> @if (!string.IsNullOrEmpty(context.VarlikKodu)) {<span class="hub-muted"> · @context.VarlikKodu</span>}</div>
-                <div class="hub-muted" style="font-size:.78rem">@context.VarlikYolu</div>
+                <div><b>@(KisimAdlari.Bul(context.VarlikAdi)?.Ad ?? context.VarlikAdi)</b> @if (!string.IsNullOrEmpty(context.VarlikKodu)) {<span class="hub-muted"> · @context.VarlikKodu</span>}</div>
+                <div class="hub-muted" style="font-size:.78rem">@KisimAdlari.YoluCevir(context.VarlikYolu)</div>
                 @if (!string.IsNullOrWhiteSpace(context.Aciklama))
                 {
                     <div style="font-size:.8rem;max-width:420px">“@context.Aciklama”</div>

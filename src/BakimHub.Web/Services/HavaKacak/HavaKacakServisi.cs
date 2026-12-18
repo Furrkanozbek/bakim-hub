@@ -231,7 +231,7 @@ public sealed class HavaKacakServisi(
         }
 
         await audit.LogAsync(AuditAction.HavaKacakBildirildi, istek.HubKullaniciId, istek.HubKullaniciAdi ?? bildiren,
-            details: $"Hava kaçağı #{kayit.Id}: {kayit.VarlikYolu} · {HavaKacakMetinleri.Kisa(kayit.Siddet)} · {HavaKacakMetinleri.Of(kayit.KacakNoktasi)}"
+            details: $"Hava kaçağı #{kayit.Id}: {KisimAdlari.YoluCevir(kayit.VarlikYolu)} · {HavaKacakMetinleri.Kisa(kayit.Siddet)} · {HavaKacakMetinleri.Of(kayit.KacakNoktasi)}"
                      + (istek.QrIleAcildi ? " · QR" : ""),
             ipAddress: istek.IpAdresi);
 
@@ -593,7 +593,7 @@ public sealed class HavaKacakServisi(
 
         var n = TurkceMetin.Normallestir(arama);
         return liste.Where(b => TurkceMetin.Normallestir(
-                $"{b.VarlikYolu} {b.VarlikKodu} {b.BildirenAdi} {b.Aciklama} {b.FiixIsEmriKodu} {b.Id}").Contains(n))
+                $"{b.VarlikYolu} {KisimAdlari.YoluCevir(b.VarlikYolu)} {b.VarlikKodu} {b.BildirenAdi} {b.Aciklama} {b.FiixIsEmriKodu} {b.Id}").Contains(n))
             .ToList();
     }
 

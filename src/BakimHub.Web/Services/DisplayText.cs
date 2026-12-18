@@ -37,6 +37,8 @@ public static class DisplayText
         AuditAction.UserAccessChanged => "Yetki değişti",
         AuditAction.CredentialUpdated => "Kimlik bilgisi kaydedildi",
         AuditAction.CredentialRemoved => "Kimlik bilgisi silindi",
+        AuditAction.UserDeleted => "Kullanıcı silindi",
+        AuditAction.KullaniciTipiDegisti => "Kullanıcı tipi değişti",
         AuditAction.ApplicationCreated => "Uygulama eklendi",
         AuditAction.ApplicationUpdated => "Uygulama güncellendi",
         AuditAction.ApplicationDeleted => "Uygulama silindi",
@@ -46,6 +48,7 @@ public static class DisplayText
         AuditAction.ByKayitSilindi => "BY kaydı silindi",
         AuditAction.HavaKacakBildirildi => "Hava kaçağı bildirildi",
         AuditAction.FiixIsEmriAcildi => "Fiix iş emri açıldı",
+        AuditAction.FiveWhyAnaliziTamamlandi => "5 Why analizi tamamlandı",
         _ => a.ToString()
     };
 

@@ -83,6 +83,22 @@ public static class DbSeeder
         }
         else
         {
+            // "Arıza Analiz" (/ariza-analiz) olarak eklenmiş 5 Neden modülü artık "5 Why Analiz" (/5-why-analiz).
+            // Kayıt silinmez, yeniden adlandırılır: tiplerin ve kullanıcıların modül yetkileri (uygulama id'si) korunur.
+            // "Arıza Analiz" adı ve adresi ileride eklenecek ayrı modüle kalır.
+            var eskiBesWhy = await db.Applications.FirstOrDefaultAsync(a =>
+                a.Url == "/ariza-analiz" && a.IntegrationType == IntegrationType.HubModule);
+            if (eskiBesWhy is not null && !await db.Applications.AnyAsync(a => a.Url == BesWhyAdresi))
+            {
+                var yeni = KnownApplications().First(a => a.Url == BesWhyAdresi);
+                eskiBesWhy.Name = yeni.Name;
+                eskiBesWhy.Url = yeni.Url;
+                eskiBesWhy.Description = yeni.Description;
+                eskiBesWhy.UpdatedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+                logger.LogInformation("Uygulama yeniden adlandırıldı: Arıza Analiz → {App} ({Url})", yeni.Name, yeni.Url);
+            }
+
             // Önceki sürümün örnek (example.*) adreslerini gerçek adreslerle değiştir.
             // Admin panelinden elle girilmiş adreslere dokunulmaz.
             var known = KnownApplications().ToDictionary(a => a.Name);
@@ -114,7 +130,12 @@ public static class DbSeeder
                 logger.LogInformation("Yeni Hub modülü eklendi: {App} ({Url})", modul.Name, modul.Url);
             }
         }
+
+        // Kullanıcı tipleri (Yönetici, BY Mekanik Yönetici, …) ve tiplere göre modüller.
+        await BakimHub.Web.Services.KullaniciTipiServisi.KurAsync(sp, db, logger);
     }
+
+    private const string BesWhyAdresi = BakimHub.Web.Services.FiveWhy.FiveWhyServisi.ModulAdresi;
 
     /// <summary>Bakım departmanının bilinen uygulamaları (ilk kurulumda eklenir).</summary>
     private static IEnumerable<HubApplication> KnownApplications() => new HubApplication[]
@@ -138,10 +159,11 @@ public static class DbSeeder
                 Url = "/is-emri",
                 Description = "Fiix'te iş emri açma (makine, bakım tipi, öncelik, atama, labor task) ve Excel ile toplu yükleme",
                 IntegrationType = IntegrationType.HubModule, OpenMode = OpenMode.Embedded },
-        new() { Name = "Arıza Analizi", Icon = "Analytics", SortOrder = 30,
-                Url = "https://ariza-analizi.example.local", // TODO: gerçek adres
-                Description = "Arıza kök neden analizleri",
-                IntegrationType = IntegrationType.HubJwt, OpenMode = OpenMode.Embedded },
+        new() { Name = "5 Why Analiz", Icon = "Analytics", SortOrder = 30,
+                // Hub modülü (Modules/FiveWhy): 1 saati geçen duruşlar için 5 Neden analizi (Fiix'ten otomatik)
+                Url = BesWhyAdresi,
+                Description = "1 saati geçen duruşlar için 5 Neden kök neden analizi ve çözüm; kısım yöneticisine düşer",
+                IntegrationType = IntegrationType.HubModule, OpenMode = OpenMode.Embedded },
         new() { Name = "Fiix CMMS", Icon = "Build", SortOrder = 40,
                 // Fiix girişi (auth.fiix.software) iframe'e izin vermiyor (X-Frame-Options: DENY) → yeni sekme.
                 Url = "https://prometeontr1.fiix.software",

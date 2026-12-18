@@ -1,5 +1,6 @@
 @page "/admin/users"
 @inject UserAdminService UserAdmin
+@inject KullaniciTipiServisi TipServisi
 @inject AuditService Audit
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
@@ -8,48 +9,82 @@
 <PageTitle>Kullanıcılar · Yönetim</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
-    <div class="d-flex align-center mb-4 gap-3">
-        <div>
-            <MudText Typo="Typo.h5" HtmlTag="h1">Kullanıcılar</MudText>
-            <MudText Typo="Typo.body2" Class="hub-muted">Hub hesapları, roller ve uygulama yetkileri.</MudText>
+    <header class="hub-baslik sag-butonlu">
+        <div class="hub-baslik-ust">Yönetim paneli</div>
+        <h1>Kullanıcılar</h1>
+        <p>Hesap ekleme ve silme, şifre yenileme, kullanıcı tipi ve kişiye özel ek modül yetkileri.</p>
+        <div class="hub-baslik-sag">
+            <MudButton Href="admin/kullanici-tipleri" Variant="Variant.Outlined" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Outlined.Groups">Kullanıcı tipleri</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.PersonAdd"
+                       DropShadow="false" OnClick="CreateAsync">Yeni kullanıcı</MudButton>
         </div>
-        <MudSpacer />
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd"
-                   OnClick="CreateAsync">Yeni kullanıcı</MudButton>
-    </div>
+    </header>
+
+    @if (_users is not null)
+    {
+        <div class="hub-ozet">
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@_users.Count(u => u.IsActive)</div>
+                <div class="hub-ozet-etiket">Aktif kullanıcı</div>
+            </div>
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@_users.Count(u => u.IsAdmin && u.IsActive)</div>
+                <div class="hub-ozet-etiket">Yönetici</div>
+            </div>
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@_users.Count(u => u.TipId is null)</div>
+                <div class="hub-ozet-etiket">Tipi atanmamış</div>
+            </div>
+            <div class="hub-ozet-kalem">
+                <div class="hub-ozet-deger">@_users.Count(u => !u.IsActive)</div>
+                <div class="hub-ozet-etiket">Pasif hesap</div>
+            </div>
+        </div>
+    }
 
     <MudTable Items="_users" Hover="true" Loading="_users is null" Breakpoint="Breakpoint.Sm" Elevation="0"
-              Outlined="true" Filter="Filter" Dense="true" RowsPerPage="25">
+              Filter="Filter" Dense="true" RowsPerPage="25">
         <ToolBarContent>
-            <MudTextField @bind-Value="_search" Placeholder="Ad, kullanıcı adı, departman..." Adornment="Adornment.Start"
-                          AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" Margin="Margin.Dense"
-                          Variant="Variant.Outlined" Class="mt-0" Style="max-width:320px" />
+            <div class="d-flex flex-wrap gap-3" style="width:100%">
+                <MudTextField @bind-Value="_search" Placeholder="Ad, kullanıcı adı, departman..." Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Outlined.Search" Immediate="true" Margin="Margin.Dense"
+                              Variant="Variant.Outlined" Class="mt-0" Style="max-width:320px" />
+                <MudSelect T="string" @bind-Value="_tipFiltresi" Label="Kullanıcı tipi" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Clearable="true" Style="max-width:280px" ToStringFunc="FiltreAdi">
+                    <MudSelectItem T="string" Value="@TipsizFiltre">Tipi atanmamış</MudSelectItem>
+                    @foreach (var t in _tipler)
+                    {
+                        <MudSelectItem T="string" Value="@t.Id">@t.Ad</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
         </ToolBarContent>
         <HeaderContent>
-            <MudTh>Ad Soyad</MudTh>
+            <MudTh>Ad soyad</MudTh>
             <MudTh>Kullanıcı adı</MudTh>
+            <MudTh>Kullanıcı tipi</MudTh>
             <MudTh>Departman</MudTh>
-            <MudTh>Rol</MudTh>
-            <MudTh>Uygulama</MudTh>
+            <MudTh>Modül</MudTh>
             <MudTh>Son giriş</MudTh>
             <MudTh>Durum</MudTh>
-            <MudTh Style="width:150px"></MudTh>
+            <MudTh Style="width:190px"></MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Ad Soyad"><b>@context.FullName</b><br /><MudText Typo="Typo.caption" Class="hub-muted">@context.Email</MudText></MudTd>
+            <MudTd DataLabel="Ad soyad"><b>@context.FullName</b><br /><MudText Typo="Typo.caption" Class="hub-muted">@context.Email</MudText></MudTd>
             <MudTd DataLabel="Kullanıcı adı">@context.UserName</MudTd>
-            <MudTd DataLabel="Departman">@context.Department</MudTd>
-            <MudTd DataLabel="Rol">
-                @if (context.IsAdmin)
+            <MudTd DataLabel="Kullanıcı tipi">
+                @if (context.TipAdi is null)
                 {
-                    <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text">Yönetici</MudChip>
+                    <span class="hub-muted">Tip yok</span>
                 }
                 else
                 {
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text">Kullanıcı</MudChip>
+                    <span style="@(context.IsAdmin ? "font-weight:600;color:var(--mud-palette-primary)" : "")">@context.TipAdi</span>
                 }
             </MudTd>
-            <MudTd DataLabel="Uygulama">@context.AppCount</MudTd>
+            <MudTd DataLabel="Departman">@context.Department</MudTd>
+            <MudTd DataLabel="Modül">@context.AppCount</MudTd>
             <MudTd DataLabel="Son giriş">@DisplayText.LocalTime(context.LastLoginAt)</MudTd>
             <MudTd DataLabel="Durum">
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
@@ -58,12 +93,15 @@
                 </MudChip>
             </MudTd>
             <MudTd>
-                <MudIconButton Icon="@Icons.Material.Filled.Apps" Size="Size.Small" Color="Color.Primary"
-                               title="Uygulama yetkileri" OnClick="() => OpenAccess(context)" />
-                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Düzenle"
+                <MudIconButton Icon="@Icons.Material.Outlined.Apps" Size="Size.Small" Color="Color.Primary"
+                               title="Modül yetkileri" OnClick="() => OpenAccess(context)" />
+                <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="Düzenle (tip, durum)"
                                OnClick="() => EditAsync(context)" />
-                <MudIconButton Icon="@Icons.Material.Filled.Password" Size="Size.Small" title="Şifre sıfırla"
+                <MudIconButton Icon="@Icons.Material.Outlined.Password" Size="Size.Small" title="Şifre yenile"
                                OnClick="() => ResetPasswordAsync(context)" />
+                <MudIconButton Icon="@Icons.Material.Outlined.PersonRemove" Size="Size.Small" Color="Color.Error"
+                               title="Kullanıcıyı sil" Disabled="@(context.Id == _actor.GetUserId())"
+                               OnClick="() => DeleteAsync(context)" />
             </MudTd>
         </RowTemplate>
         <PagerContent>
@@ -75,8 +113,12 @@
 @code {
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
 
+    private const string TipsizFiltre = "__tipsiz__";
+
     private List<UserListItem>? _users;
+    private List<KullaniciTipi> _tipler = new();
     private string _search = "";
+    private string? _tipFiltresi;
     private ClaimsPrincipal _actor = new();
 
     protected override async Task OnInitializedAsync()
@@ -85,13 +127,29 @@
         await LoadAsync();
     }
 
-    private async Task LoadAsync() => _users = await UserAdmin.GetUsersAsync();
+    private async Task LoadAsync()
+    {
+        _tipler = await TipServisi.TipleriGetirAsync();
+        _users = await UserAdmin.GetUsersAsync();
+    }
+
+    private string? FiltreAdi(string? id) => id switch
+    {
+        null => null,
+        TipsizFiltre => "Tipi atanmamış",
+        _ => _tipler.FirstOrDefault(t => t.Id == id)?.Ad
+    };
 
     private bool Filter(UserListItem u)
-        => string.IsNullOrWhiteSpace(_search)
-           || u.FullName.Contains(_search, StringComparison.OrdinalIgnoreCase)
-           || u.UserName.Contains(_search, StringComparison.OrdinalIgnoreCase)
-           || (u.Department?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false);
+    {
+        if (_tipFiltresi == TipsizFiltre && u.TipId is not null) return false;
+        if (_tipFiltresi is not null && _tipFiltresi != TipsizFiltre && u.TipId != _tipFiltresi) return false;
+        return string.IsNullOrWhiteSpace(_search)
+               || u.FullName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+               || u.UserName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+               || (u.TipAdi?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false)
+               || (u.Department?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false);
+    }
 
     private void OpenAccess(UserListItem u) => Nav.NavigateTo($"admin/users/{u.Id}");
 
@@ -100,7 +158,10 @@
     private async Task CreateAsync()
     {
         var model = new UserEditModel();
-        var parameters = new DialogParameters<UserDialog> { { x => x.Model, model }, { x => x.IsNew, true } };
+        var parameters = new DialogParameters<UserDialog>
+        {
+            { x => x.Model, model }, { x => x.IsNew, true }, { x => x.Tipler, _tipler }
+        };
         var dialog = await DialogService.ShowAsync<UserDialog>("Yeni kullanıcı", parameters, DialogOpts);
         var result = await dialog.Result;
         if (result is null || result.Canceled) return;
@@ -111,10 +172,14 @@
             ShowErrors(r);
             return;
         }
+        var tip = TipAdi(model.TipId);
         await Audit.LogAsync(AuditAction.UserCreated, _actor.GetUserId(), _actor.Identity?.Name,
-            details: $"{model.UserName} ({model.FullName}){(model.IsAdmin ? " · Yönetici" : "")}");
-        Snackbar.Add($"'{model.FullName}' oluşturuldu. Şimdi uygulama yetkilerini atayın.", Severity.Success);
-        Nav.NavigateTo($"admin/users/{model.Id}");
+            details: $"{model.UserName} ({model.FullName}) · Tip: {tip ?? "yok"}");
+        Snackbar.Add(tip is null
+                ? $"'{model.FullName}' oluşturuldu. Tipi olmadığı için modül görmez; tip ya da ek yetki verin."
+                : $"'{model.FullName}' oluşturuldu ({tip}).", Severity.Success);
+        await LoadAsync();
+        if (tip is null) Nav.NavigateTo($"admin/users/{model.Id}");
     }
 
     private async Task EditAsync(UserListItem u)
@@ -122,9 +187,12 @@
         var model = new UserEditModel
         {
             Id = u.Id, UserName = u.UserName, FullName = u.FullName, Email = u.Email,
-            Department = u.Department, IsActive = u.IsActive, IsAdmin = u.IsAdmin
+            Department = u.Department, IsActive = u.IsActive, TipId = u.TipId
         };
-        var parameters = new DialogParameters<UserDialog> { { x => x.Model, model }, { x => x.IsNew, false } };
+        var parameters = new DialogParameters<UserDialog>
+        {
+            { x => x.Model, model }, { x => x.IsNew, false }, { x => x.Tipler, _tipler }
+        };
         var dialog = await DialogService.ShowAsync<UserDialog>("Kullanıcıyı düzenle", parameters, DialogOpts);
         var result = await dialog.Result;
         if (result is null || result.Canceled) return;
@@ -138,7 +206,7 @@
 
         var changes = new List<string>();
         if (u.IsActive != model.IsActive) changes.Add(model.IsActive ? "aktif yapıldı" : "pasif yapıldı");
-        if (u.IsAdmin != model.IsAdmin) changes.Add(model.IsAdmin ? "yönetici yapıldı" : "yöneticilik kaldırıldı");
+        if (u.TipId != model.TipId) changes.Add($"tip: {u.TipAdi ?? "yok"} → {TipAdi(model.TipId) ?? "yok"}");
         await Audit.LogAsync(AuditAction.UserUpdated, _actor.GetUserId(), _actor.Identity?.Name,
             details: $"{model.UserName}{(changes.Count > 0 ? " · " + string.Join(", ", changes) : "")}");
         Snackbar.Add("Kullanıcı güncellendi.", Severity.Success);
@@ -148,7 +216,7 @@
     private async Task ResetPasswordAsync(UserListItem u)
     {
         var parameters = new DialogParameters<PasswordDialog> { { x => x.UserName, u.FullName } };
-        var dialog = await DialogService.ShowAsync<PasswordDialog>("Şifre sıfırla", parameters, DialogOpts);
+        var dialog = await DialogService.ShowAsync<PasswordDialog>("Şifre yenile", parameters, DialogOpts);
         var result = await dialog.Result;
         if (result is null || result.Canceled || result.Data is not string newPassword) return;
 
@@ -159,8 +227,31 @@
             return;
         }
         await Audit.LogAsync(AuditAction.UserPasswordReset, _actor.GetUserId(), _actor.Identity?.Name, details: u.UserName);
-        Snackbar.Add("Şifre sıfırlandı.", Severity.Success);
+        Snackbar.Add("Şifre yenilendi.", Severity.Success);
     }
+
+    private async Task DeleteAsync(UserListItem u)
+    {
+        var onay = await DialogService.ShowMessageBox(
+            "Kullanıcıyı sil",
+            $"{u.FullName} ({u.UserName}) silinsin mi? Hesap, ek yetkileri ve kayıtlı harici şifreleri silinir; " +
+            "denetim kayıtları kalır. Bu işlem geri alınamaz. Yalnızca erişimi kapatmak için hesabı pasif yapmanız yeterlidir.",
+            yesText: "Sil", cancelText: "Vazgeç");
+        if (onay != true) return;
+
+        var r = await UserAdmin.DeleteAsync(u.Id, _actor.GetUserId() ?? "");
+        if (!r.Succeeded)
+        {
+            ShowErrors(r);
+            return;
+        }
+        await Audit.LogAsync(AuditAction.UserDeleted, _actor.GetUserId(), _actor.Identity?.Name,
+            details: $"{u.UserName} ({u.FullName}) · Tip: {u.TipAdi ?? "yok"}");
+        Snackbar.Add($"'{u.FullName}' silindi.", Severity.Info);
+        await LoadAsync();
+    }
+
+    private string? TipAdi(string? id) => id is null ? null : _tipler.FirstOrDefault(t => t.Id == id)?.Ad;
 
     private void ShowErrors(Microsoft.AspNetCore.Identity.IdentityResult r)
     {

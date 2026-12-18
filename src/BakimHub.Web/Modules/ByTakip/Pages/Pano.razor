@@ -2,7 +2,6 @@
 @implements IDisposable
 @inject OlumsuzlukServisi Servis
 @inject OncelikServisi Oncelik
-@inject KlasorIzleyici Izleyici
 @inject NavigationManager Nav
 
 <PageTitle>Pano · BY Olumsuzluk Takip</PageTitle>
@@ -168,13 +167,9 @@ else
             <a href="by/model">Model ayrıntıları →</a>
         </div>
         <div class="kart">
-            <h2>OpenWork klasörü</h2>
-            <p class="kucuk-yazi">İzlenen klasör: <span class="kod">@(Izleyici.Klasor ?? "—")</span></p>
-            <p>@(Izleyici.SonMesaj ?? "Henüz tarama yapılmadı.")</p>
-            @if (Izleyici.SonTarama is { } t)
-            {
-                <p class="kucuk-yazi">Son tarama: @t.ToString("dd.MM.yyyy HH:mm")</p>
-            }
+            <h2>Veri kaynağı</h2>
+            <p>Açık iş emirleri ve kapanışlar Fiix'ten alınır.</p>
+            <a href="by/fiix">Fiix senkron →</a>
         </div>
     </div>
 }
@@ -185,7 +180,6 @@ else
     protected override async Task OnInitializedAsync()
     {
         Servis.Degisti += Yenile;
-        Izleyici.Degisti += Yenile;
         _kayitlar = await Servis.TumuAsync();
     }
 
@@ -198,6 +192,5 @@ else
     public void Dispose()
     {
         Servis.Degisti -= Yenile;
-        Izleyici.Degisti -= Yenile;
     }
 }

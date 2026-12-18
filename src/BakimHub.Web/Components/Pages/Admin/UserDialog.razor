@@ -29,12 +29,19 @@
                                       HelperText="En az 8 karakter; büyük harf, küçük harf ve rakam içermeli." />
                     </MudItem>
                 }
-                <MudItem xs="12" sm="6">
+                <MudItem xs="12" sm="6" Class="d-flex align-center">
                     <MudSwitch T="bool" @bind-Value="Model.IsActive" Color="Color.Success"
                                Label="@(Model.IsActive ? "Hesap aktif" : "Hesap pasif")" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudSwitch T="bool" @bind-Value="Model.IsAdmin" Color="Color.Primary" Label="Yönetici (Admin)" />
+                    <MudSelect T="string" @bind-Value="Model.TipId" Label="Kullanıcı tipi" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Clearable="true" ToStringFunc="TipAdi"
+                               HelperText="@TipAciklamasi" AnchorOrigin="Origin.BottomCenter">
+                        @foreach (var t in Tipler)
+                        {
+                            <MudSelectItem T="string" Value="@t.Id">@t.Ad</MudSelectItem>
+                        }
+                    </MudSelect>
                 </MudItem>
             </MudGrid>
         </MudForm>
@@ -49,6 +56,21 @@
     [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
     [Parameter] public UserEditModel Model { get; set; } = new();
     [Parameter] public bool IsNew { get; set; }
+    [Parameter] public List<KullaniciTipi> Tipler { get; set; } = new();
+
+    private string? TipAdi(string? id) => id is null ? null : Tipler.FirstOrDefault(t => t.Id == id)?.Ad;
+
+    private string TipAciklamasi
+    {
+        get
+        {
+            var tip = Tipler.FirstOrDefault(t => t.Id == Model.TipId);
+            if (tip is null) return "Tipi yoksa yalnız ek yetki verilen modülleri görür.";
+            return tip.Yonetici
+                ? "Yönetici: tüm yönetim paneline erişir (kullanıcılar, tipler, modüller)."
+                : $"Bu tipte {tip.UygulamaIdleri.Count} modül açık.";
+        }
+    }
 
     private MudForm _form = default!;
 

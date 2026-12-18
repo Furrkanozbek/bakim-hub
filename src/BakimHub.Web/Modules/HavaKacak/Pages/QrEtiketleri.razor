@@ -42,7 +42,7 @@
                             <tr>
                                 <td>
                                     <div><b>@d.Ad</b> <span class="hub-muted">@d.Kod</span></div>
-                                    <div class="hub-muted" style="font-size:.78rem">@HavaKacakMetinleri.Of(d.Tur, _agac.AltEkipmanMi(d)) · @_agac.YolMetni(d.Id)</div>
+                                    <div class="hub-muted" style="font-size:.78rem">@HavaKacakMetinleri.Of(d.Tur, _agac.AltEkipmanMi(d)) · @_agac.GorunenYol(d.Id)</div>
                                 </td>
                                 <td style="width:1%;white-space:nowrap;text-align:right">
                                     <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Disabled="@_secili.Contains(d.Id)"

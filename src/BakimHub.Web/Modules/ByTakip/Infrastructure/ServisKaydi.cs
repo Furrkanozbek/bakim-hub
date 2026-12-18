@@ -28,10 +28,7 @@ public static class ServisKaydi
         s.AddSingleton<OlumsuzlukServisi>();
         s.AddSingleton<IceAktarmaServisi>();
         s.AddSingleton<BakimListesiServisi>();
-        s.AddSingleton<KlasorIzleyici>();
-        s.AddHostedService(sp => sp.GetRequiredService<KlasorIzleyici>());
-        s.AddSingleton<OutlookIzleyici>();
-        s.AddHostedService(sp => sp.GetRequiredService<OutlookIzleyici>());
+        // Veri Fiix API'den gelir (Services/ByTakip/FiixBySenkronServisi); eski Outlook ve klasör izleyicileri kaldırıldı.
         return s;
     }
 

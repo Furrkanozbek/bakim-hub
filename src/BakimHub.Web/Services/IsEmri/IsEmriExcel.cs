@@ -438,7 +438,7 @@ public static class IsEmriExcel
             "• \"İş Emri No\" boş bırakılan satır bir üstteki iş emrine eklenir.",
             "• Makine, Alt Ekipman, Bakım Tipi, Öncelik, Sorun Açıklaması ve Atanan Kullanıcı iş emrine aittir: grubun ilk satırına yazmanız yeterli.",
             "  Aynı grupta farklı değer yazılırsa o iş emri hata verir.",
-            "• Kısım → Makine → Alt Ekipman: Kısım (Mixing, Building, Curing …) açılır listeden seçilir; makine o kısımda aranır.",
+            "• Kısım → Makine → Alt Ekipman: Kısım (Banbury, Konfeksiyon, Pişirme …) açılır listeden seçilir; makine o kısımda aranır.",
             "  Makine ve Alt Ekipman için Fiix kodu (önerilir) ya da tam adı yazın; tam liste \"Makineler\" sayfasında. Kısım boşsa makine tüm tesiste aranır.",
             "• Bakım Tipi, Öncelik, Kullanıcı ve Görev Türü: \"Listeler\" sayfasındaki Türkçe adlardan biri (hücrede açılır liste var). Fiix'teki orijinal ad da kabul edilir.",
             "• Tahmini Süre DAKİKA olarak yazılır. Fiix'te tahmini süre SAAT cinsindendir; Hub otomatik çevirir:",
@@ -452,9 +452,9 @@ public static class IsEmriExcel
             "",
             "ÖRNEK",
             "İş Emri No | Kısım | Makine | Alt Ekipman | Bakım Tipi | Öncelik | Sorun Açıklaması | Atanan | İş Tanımı | Süre (dk) | Görev Türü",
-            "1 | Mixing | BY09 | (Makineler'den) | Düzeltici Bakım | Yüksek | Rotor yatağında ses var | Ali Veli | Yatak kontrolü | 30 | Genel",
+            "1 | Banbury | BY09 | (Makineler'den) | Düzeltici Bakım | Yüksek | Rotor yatağında ses var | Ali Veli | Yatak kontrolü | 30 | Genel",
             "1 |  |  |  |  |  |  |  | Yatak değişimi | 90 | Genel",
-            "2 | Building | VST1 |  | Mekanik Arıza |  | Hidrolik kaçak | Ayşe Kaya | Hortum değişimi | 45 | Genel",
+            "2 | Konfeksiyon | VST1 |  | Mekanik Arıza |  | Hidrolik kaçak | Ayşe Kaya | Hortum değişimi | 45 | Genel",
             "→ 2 iş emri açılır: 1. iş emri 2 görev, toplam 120 dk = 2,00 saat; 2. iş emri 1 görev, 45 dk = 0,75 saat."
         };
         for (var i = 0; i < satirlar.Length; i++) ws.Cell(i + 1, 1).Value = satirlar[i];

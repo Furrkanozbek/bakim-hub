@@ -40,12 +40,30 @@ public static class FiixJson
         return null;
     }
 
-    /// <summary>Fiix zaman damgası (epoch ms) → yerel saat.</summary>
+    /// <summary>
+    /// Fiix zaman damgası → yerel saat. Çoğu sınıf epoch ms (sayı) döndürür; bazıları (ör. AssetOfflineTracker)
+    /// metin döndürebilir: "2026-12-17 08:41:00" gibi saat dilimi olmayan metinler, filtrelerde olduğu gibi UTC kabul edilir.
+    /// </summary>
     public static DateTime? Date(JsonElement e, string name)
     {
-        var ms = Long(e, name);
-        return ms is > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ms.Value).LocalDateTime : null;
+        if (!TryGet(e, name, out var v)) return null;
+        if (v.ValueKind == JsonValueKind.Number)
+            return v.TryGetInt64(out var n) && n > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(n).LocalDateTime : null;
+        if (v.ValueKind != JsonValueKind.String) return null;
+
+        var s = v.GetString()?.Trim();
+        if (string.IsNullOrEmpty(s)) return null;
+        if (long.TryParse(s, out var ms))
+            return ms > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime : null;
+        return DateTimeOffset.TryParse(s, System.Globalization.CultureInfo.InvariantCulture,
+                   System.Globalization.DateTimeStyles.AssumeUniversal, out var t)
+            ? t.LocalDateTime
+            : null;
     }
+
+    /// <summary>Tanı için alanın ham değeri (ör. "2026-12-17 08:41:00" ya da "1797..."); yoksa "yok".</summary>
+    public static string Ham(JsonElement e, string name)
+        => TryGet(e, name, out var v) ? (v.ValueKind == JsonValueKind.Null ? "null" : v.GetRawText()) : "yok";
 
     /// <summary>
     /// Fiix filtre (ql) parametresi için tarih: "dtm…" alanları UTC saatinde ISO metni ister

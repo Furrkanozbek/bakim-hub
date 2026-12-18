@@ -542,3 +542,83 @@ html[data-hub-koyu="1"] .auth-btn:hover { background: #D3D5DE; }
 .logo-koyu { display: none !important; }
 html[data-hub-koyu="1"] .logo-acik { display: none !important; }
 html[data-hub-koyu="1"] .logo-koyu { display: block !important; }
+
+/* ---------- Yönetim: kullanıcı tipi × modül tablosu ---------- */
+.hub-tip-tablo-kap { overflow-x: auto; border: 1px solid var(--mud-palette-lines-default); }
+.hub-tip-tablo { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.hub-tip-tablo thead tr:first-child th { border-top: 2px solid var(--mud-palette-primary); }
+.hub-tip-tablo th {
+    text-align: center;
+    font-weight: 600;
+    padding: 10px 8px;
+    vertical-align: bottom;
+    background: var(--mud-palette-background-gray);
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+.hub-tip-tablo th small { display: block; font-weight: 400; color: var(--mud-palette-text-secondary); }
+.hub-tip-tablo td { padding: 2px 8px; border-bottom: 1px solid var(--mud-palette-lines-default); text-align: center; }
+.hub-tip-tablo tbody tr:hover td { background: var(--mud-palette-table-hover); }
+.hub-tip-tablo .hub-tip-ad {
+    text-align: left;
+    min-width: 230px;
+    position: sticky;
+    left: 0;
+    background: var(--mud-palette-surface);
+    z-index: 1;
+}
+.hub-tip-tablo th.hub-tip-ad { background: var(--mud-palette-background-gray); }
+.hub-tip-tablo .hub-tip-modul { min-width: 96px; }
+.hub-tip-tablo th.hub-tip-modul span { display: inline-block; max-width: 120px; line-height: 1.25; }
+.hub-tip-tablo .hub-tip-sayi { width: 56px; color: var(--mud-palette-text-secondary); font-variant-numeric: tabular-nums; }
+.hub-tip-tablo .hub-tip-islem { width: 88px; white-space: nowrap; }
+.hub-tip-tablo tr.yonetici .hub-tip-ad b { color: var(--mud-palette-primary); }
+.hub-tip-not { font-size: .74rem; color: var(--mud-palette-text-secondary); }
+.hub-tip-tablo tr.yonetici .hub-tip-ad { box-shadow: inset 3px 0 0 var(--mud-palette-primary); }
+.hub-tip-tablo th.hub-tip-yetki:first-of-type, .hub-tip-tablo .hub-tip-yetki { border-left: 1px solid var(--mud-palette-lines-default); }
+.hub-tip-tablo th.hub-tip-yetki { background: var(--mud-palette-surface); }
+
+/* ---------- 5 Why Analiz ---------- */
+.fw-durum { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: .82rem; }
+.fw-durum::before { content: ""; width: 12px; height: 3px; background: var(--fw-renk, #9095AC); transform: var(--ptn-slash); }
+.fw-izgara { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; }
+@media (max-width: 1100px) { .fw-izgara { grid-template-columns: 1fr; } }
+.fw-baslik { font-size: 1rem; font-weight: 600; margin: 22px 0 10px; color: var(--mud-palette-text-primary); }
+.fw-form > .fw-baslik:first-of-type { margin-top: 0; }
+.fw-alt-baslik { font-size: .8rem; font-weight: 600; margin: 12px 0 4px; color: var(--mud-palette-text-secondary); }
+.fw-zincir { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fw-zincir li { display: flex; align-items: center; gap: 12px; position: relative; }
+.fw-zincir li + li::before {
+    content: ""; position: absolute; left: 13px; top: -10px; width: 2px; height: 12px; background: var(--mud-palette-lines-inputs);
+}
+.fw-no {
+    flex: none; width: 28px; height: 28px; display: grid; place-items: center; font-weight: 700; font-size: .85rem;
+    color: var(--mud-palette-primary-text, #fff); background: var(--mud-palette-primary); border-radius: 2px;
+}
+.fw-oneri-notu {
+    margin-bottom: 16px; padding: 8px 12px; font-size: .84rem; border-left: 3px solid #5790D3;
+    background: var(--mud-palette-background-gray); color: var(--mud-palette-text-primary);
+}
+.fw-cubuk {
+    position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    margin-top: 22px; padding: 12px 0; background: var(--mud-palette-background); border-top: 1px solid var(--mud-palette-lines-default);
+}
+.fw-yan { display: flex; flex-direction: column; gap: 16px; }
+.fw-kart { border: 1px solid var(--mud-palette-lines-default); border-top: 2px solid var(--mud-palette-primary); padding: 14px 16px; background: var(--mud-palette-surface); }
+.fw-kart .fw-baslik { margin-top: 0; }
+.fw-kv { display: grid; grid-template-columns: 110px 1fr; gap: 4px 10px; margin: 0; font-size: .84rem; }
+.fw-kv dt { color: var(--mud-palette-text-secondary); }
+.fw-kv dd { margin: 0; word-break: break-word; }
+.fw-metin { margin: 0 0 6px; font-size: .86rem; white-space: pre-wrap; word-break: break-word; }
+.fw-benzer { padding: 8px 0; border-top: 1px solid var(--mud-palette-lines-default); }
+.fw-benzer:first-of-type { border-top: 0; padding-top: 0; }
+.hub-tip-tablo .hub-tip-analiz { min-width: 220px; text-align: left; }
+.hub-tip-tablo .hub-tip-analiz .mud-input-control { margin-top: 0; }
+
+/* 5 Why Analiz · Copilot önerisi */
+.fw-copilot { border-top-color: #5790D3; }
+.fw-copilot-not { font-size: .78rem; margin: 10px 0 0; }
+.fw-copilot-uyari { margin: 4px 0 0; padding-left: 18px; font-size: .84rem; }
+.fw-copilot-uyari li { margin-bottom: 3px; }
+.fw-copilot-cubuk { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; font-size: .82rem; }
+.fw-yardim { margin: -4px 0 10px; font-size: .82rem; color: var(--mud-palette-text-secondary); }
+.fw-kodlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 12px; }

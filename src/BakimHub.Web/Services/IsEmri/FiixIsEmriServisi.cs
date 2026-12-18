@@ -117,7 +117,7 @@ public sealed class FiixIsEmriServisi(
     // Yetki
     // =====================================================================
 
-    /// <summary>Yönetici ya da Hub'da "Fiix İş Emri" uygulaması atanmış kullanıcı.</summary>
+    /// <summary>Yönetici ya da "Fiix İş Emri" modülü açık kullanıcı (tipinden ya da ek yetkiyle).</summary>
     public async Task<bool> YetkiliMiAsync(ClaimsPrincipal user)
     {
         if (user.Identity?.IsAuthenticated != true) return false;
@@ -125,8 +125,9 @@ public sealed class FiixIsEmriServisi(
         var id = user.GetUserId();
         if (id is null) return false;
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.UserAppMappings.AsNoTracking().AnyAsync(m =>
-            m.UserId == id && m.IsEnabled && m.Application!.IsActive && m.Application.Url == ModulAdresi);
+        var idler = (await KullaniciTipiServisi.ErisimliUygulamaIdleriAsync(db, id)).ToList(); // tipten gelen + ek yetkiler
+        return await db.Applications.AsNoTracking().AnyAsync(a =>
+            idler.Contains(a.Id) && a.IsActive && a.Url == ModulAdresi);
     }
 
     // =====================================================================
@@ -176,20 +177,19 @@ public sealed class FiixIsEmriServisi(
     public static List<AltEkipman> AltEkipmanlar(HavaKacakVarlikServisi.Agac agac, long makineId)
         => agac.AltEkipmanlar(makineId).Select(x => new AltEkipman(x.Dugum, x.Yol)).ToList();
 
-    /// <summary>Kısmı adıyla, "Bölge › Kısım" etiketiyle ya da Fiix koduyla bulur (Excel için).</summary>
+    /// <summary>Kısmı Hub adıyla (Banbury, Pişirme …), Fiix adıyla (Mixing, Curing …) ya da Fiix koduyla bulur (Excel için).</summary>
     public static (VarlikKisim? Kisim, string? Hata) KisimBul(HavaKacakVarlikServisi.Agac agac, string? metin)
     {
         var n = TurkceMetin.Normallestir(metin);
         if (n.Length == 0) return (null, null);
         var bulunan = agac.Kisimlar.Where(k =>
             TurkceMetin.Normallestir(k.Ad) == n ||
-            TurkceMetin.Normallestir(k.Etiket) == n ||
-            TurkceMetin.Normallestir(k.Dugum.Kod) == n).ToList();
+            k.Dugumler.Any(d => TurkceMetin.Normallestir(d.Ad) == n || TurkceMetin.Normallestir(d.Kod) == n)).ToList();
         return bulunan.Count switch
         {
             1 => (bulunan[0], null),
-            0 => (null, $"\"{metin}\" adında kısım yok ({string.Join(", ", agac.Kisimlar.Take(6).Select(k => k.Ad))} …)"),
-            _ => (null, $"\"{metin}\" birden fazla kısımla eşleşti; \"Bölge › Kısım\" biçiminde yazın")
+            0 => (null, $"\"{metin}\" adında kısım yok ({string.Join(", ", agac.Kisimlar.Select(k => k.Ad))})"),
+            _ => (null, $"\"{metin}\" birden fazla kısımla eşleşti; listedeki adı yazın")
         };
     }
 
@@ -748,7 +748,14 @@ public sealed class FiixIsEmriServisi(
         if (n.Length == 0) return (null, null);
 
         IEnumerable<VarlikDugumu> aday = agac.Dugumler;
-        if (altinda is long a) aday = aday.Where(d => d.Id != a && agac.Yol(d.Id).Any(y => y.Id == a));
+        if (altinda is long a)
+        {
+            // Kısım verilirse (birleşik kısımlarda: Soğuk YM = birkaç Fiix düğümü) kısmın tüm düğümlerinin altında aranır
+            var kisim = agac.KisimBul(a);
+            aday = kisim is not null
+                ? aday.Where(d => agac.KisimAltinda(d.Id, kisim))
+                : aday.Where(d => d.Id != a && agac.Yol(d.Id).Any(y => y.Id == a));
+        }
         var liste = aday.ToList();
 
         var kodla = liste.Where(d => TurkceMetin.Normallestir(d.Kod) == n).ToList();
@@ -760,7 +767,7 @@ public sealed class FiixIsEmriServisi(
         {
             1 => (bulunan[0], null),
             0 => (null, $"\"{metin}\" Fiix'te bulunamadı"),
-            _ => (null, $"\"{metin}\" birden fazla kayıtla eşleşti ({string.Join(" / ", bulunan.Take(3).Select(d => agac.YolMetni(d.Id)))}); kodunu yazın")
+            _ => (null, $"\"{metin}\" birden fazla kayıtla eşleşti ({string.Join(" / ", bulunan.Take(3).Select(d => agac.GorunenYol(d.Id)))}); kodunu yazın")
         };
     }
 

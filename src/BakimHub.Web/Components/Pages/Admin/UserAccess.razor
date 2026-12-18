@@ -4,10 +4,10 @@
 @inject AuditService Audit
 @inject ISnackbar Snackbar
 
-<PageTitle>Uygulama yetkileri · Yönetim</PageTitle>
+<PageTitle>Modül yetkileri · Yönetim</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
-    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="admin/users" Class="mb-2">
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.ArrowBack" Href="admin/users" Class="mb-2">
         Kullanıcılar
     </MudButton>
 
@@ -23,14 +23,17 @@
                 <MudText Typo="Typo.h5" HtmlTag="h1">@_user.FullName</MudText>
                 <MudText Typo="Typo.body2" Class="hub-muted">
                     @_user.UserName @(string.IsNullOrEmpty(_user.Department) ? "" : $"· {_user.Department}")
+                    · Tip: @(_user.TipAdi ?? "yok")
                     @(_user.IsActive ? "" : "· PASİF HESAP")
                 </MudText>
             </div>
         </div>
 
-        <MudText Typo="Typo.subtitle1" Class="mb-2"><b>Uygulama yetkileri</b></MudText>
+        <MudText Typo="Typo.subtitle1" Class="mb-2"><b>Modül yetkileri</b></MudText>
         <MudText Typo="Typo.body2" Class="mb-4 hub-muted">
-            Anahtar açık olan uygulamalar kullanıcının sol menüsünde görünür. Değişiklikler anında kaydedilir.
+            Kullanıcı, tipinde açık olan modülleri otomatik görür (<a href="admin/kullanici-tipleri">Kullanıcı tipleri</a>
+            ekranından değiştirilir). Tipinde kapalı bir modülü yalnız bu kişiye açmak için "Ek yetki" anahtarını kullanın.
+            Değişiklikler anında kaydedilir.
         </MudText>
 
         @if (_rows is null)
@@ -57,11 +60,17 @@
                                     @DisplayText.Of(row.App.IntegrationType) · @DisplayText.Of(row.App.OpenMode)
                                 </MudText>
                             </div>
+                            @if (row.TiptenGelir)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                         Icon="@Icons.Material.Outlined.Groups">Tipten açık · @row.TipAdi</MudChip>
+                            }
                             <MudSwitch T="bool" Value="row.IsEnabled" ValueChanged="(bool v) => SetAccessAsync(row, v)"
-                                       Color="Color.Success" Label="@(row.IsEnabled ? "Erişim var" : "Erişim yok")" />
+                                       Color="Color.Success"
+                                       Label="@(row.TiptenGelir ? (row.IsEnabled ? "Ek yetki de var" : "Ek yetki gerekmez") : (row.IsEnabled ? "Ek yetki: açık" : "Ek yetki: kapalı"))" />
                         </div>
 
-                        @if (row.IsEnabled && row.App.RequiresCredentials)
+                        @if (row.Etkin && row.App.RequiresCredentials)
                         {
                             <MudDivider Class="my-3" />
                             <MudText Typo="Typo.caption" Class="hub-muted d-block mb-2">
@@ -103,8 +112,9 @@
             await Catalog.SetAccessAsync(UserId, row.App.Id, enabled);
             await Audit.LogAsync(AuditAction.UserAccessChanged, _actor.GetUserId(), _actor.Identity?.Name,
                 applicationId: row.App.Id,
-                details: $"{_user?.UserName} → {row.App.Name}: {(enabled ? "erişim verildi" : "erişim kaldırıldı")}");
-            Snackbar.Add($"{row.App.Name}: {(enabled ? "erişim verildi" : "erişim kaldırıldı")}.",
+                details: $"{_user?.UserName} → {row.App.Name}: {(enabled ? "ek yetki verildi" : "ek yetki kaldırıldı")}");
+            Snackbar.Add($"{row.App.Name}: {(enabled ? "ek yetki verildi" : "ek yetki kaldırıldı")}"
+                         + (!enabled && row.TiptenGelir ? " (tipinden açık olduğu için erişimi sürer)." : "."),
                 enabled ? Severity.Success : Severity.Info);
             await LoadRowsAsync();
         }

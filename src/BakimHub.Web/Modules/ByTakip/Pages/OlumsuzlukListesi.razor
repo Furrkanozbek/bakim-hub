@@ -3,6 +3,9 @@
 @inject OlumsuzlukServisi Servis
 @inject OncelikServisi Oncelik
 @inject NavigationManager Nav
+@inject FiixIsEmriKapatici FiixKapatici
+@inject BakimHub.Web.Services.KullaniciTipiServisi Tipler
+@using BakimHub.Web.Services.Fiix
 
 <PageTitle>Olumsuzluklar · BY Olumsuzluk Takip</PageTitle>
 
@@ -19,6 +22,11 @@
         <a class="btn birincil" href="by/olumsuzluk/yeni">＋ Yeni</a>
     </div>
 </div>
+
+@if (_sonuc is not null)
+{
+    <div class="mesaj @_sonucTuru" style="margin-bottom:12px">@_sonuc</div>
+}
 
 <div class="kart">
     <div class="filtreler">
@@ -131,6 +139,10 @@
                         <th>Sorumlu</th>
                         <th>Durum</th>
                         <th title="Bağlı OpenWork bildirimi sayısı">Bildirim</th>
+                        @if (_yetkili)
+                        {
+                            <th title="Olumsuzluğu tamamlar ve bağlı Fiix iş emirlerini kapatır">Tamamla</th>
+                        }
                     </tr>
                 </thead>
                 <tbody>
@@ -184,6 +196,16 @@
                                     <span class="rozet mavi" title="@(string.Join(", ", o.IsEmirleri.Select(w => w.NoMetni)))">@o.IsEmirleri.Count</span>
                                 }
                             </td>
+                            @if (_yetkili)
+                            {
+                                <td class="dar">
+                                    @if (!o.Kapali)
+                                    {
+                                        <button class="btn kucuk basari" title="Tamamla ve bağlı Fiix iş emirlerini kapat"
+                                                @onclick="() => TamamlaAcAsync(o)" @onclick:stopPropagation="true">Tamamla</button>
+                                    }
+                                </td>
+                            }
                         </tr>
                     }
                 </tbody>
@@ -191,6 +213,77 @@
         </div>
     }
 </div>
+
+@if (_tamamlanan is { } secili)
+{
+    var acikWolar = AcikFiixWolar(secili);
+    <div class="by-modal-arka" @onclick="Kapat">
+        <div class="by-modal kart" role="dialog" aria-modal="true" aria-labelledby="tamamla-baslik" @onclick:stopPropagation="true">
+            <h2 id="tamamla-baslik">Olumsuzluğu tamamla</h2>
+            <p style="margin:0 0 12px"><b>#@secili.Id · @secili.Makina</b> · @secili.IsAdi</p>
+
+            @if (acikWolar.Count == 0)
+            {
+                <p class="kucuk-yazi">Bu kayda bağlı, Fiix'te açık iş emri yok; yalnız BY'de tamamlanır.</p>
+            }
+            else if (!_fiixHazir)
+            {
+                <div class="mesaj uyari">
+                    Fiix bağlantısı hazır değil. Kayıt BY'de tamamlanır; bağlı iş emirleri (@string.Join(", ", acikWolar.Select(w => w.WoKodu)))
+                    sonra kayıt sayfasındaki "Fiix'e uygula" ile kapatılabilir.
+                </div>
+            }
+            else
+            {
+                <p class="kucuk-yazi">
+                    Fiix'te kapatılacak iş emirleri: <b>@string.Join(", ", acikWolar.Select(w => w.WoKodu))</b>
+                </p>
+            }
+
+            <div class="form-izgara" style="margin-top:8px">
+                <div class="alan">
+                    <label>Tamamlanma zamanı</label>
+                    <input type="datetime-local" @bind="_tZaman" />
+                </div>
+                @if (acikWolar.Count > 0 && _fiixHazir)
+                {
+                    <div class="alan">
+                        <label>Fiix'teki yeni durum</label>
+                        <select @bind="_fiixDurumId">
+                            <option value="0">— seçin —</option>
+                            @foreach (var d in _fiixDurumlar)
+                            {
+                                <option value="@d.Id">@d.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="alan genis-4">
+                        <label>Fiix tamamlama notu (yapılan işlem)</label>
+                        <textarea rows="3" @bind="_tNot" placeholder="Ne yapıldı, hangi parça değişti, kök neden…"></textarea>
+                        <span class="kucuk-yazi">Notun altına "Bakım Hub · BY Olumsuzluk #@secili.Id · kullanıcı" imzası eklenir; Fiix'teki mevcut not silinmez.</span>
+                    </div>
+                    <label class="kucuk-yazi genis-4" style="display:flex;gap:8px;align-items:center">
+                        <input type="checkbox" @bind="_tGorevler" style="width:auto" />
+                        Açık Fiix görevlerini de tamamlandı işaretle (Fiix görevler bitmeden kapatmaya izin vermiyorsa gerekir)
+                    </label>
+                }
+            </div>
+
+            @if (_tMesaj is not null)
+            {
+                <div class="mesaj hata" style="margin-top:10px">@_tMesaj</div>
+            }
+
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+                <button class="btn" @onclick="Kapat" disabled="@_tCalisiyor">Vazgeç</button>
+                <button class="btn basari" @onclick="TamamlaAsync" disabled="@_tCalisiyor">
+                    @if (_tCalisiyor) { <span class="donme"></span> }
+                    @(acikWolar.Count > 0 && _fiixHazir ? "Tamamla ve Fiix'te kapat" : "Tamamla")
+                </button>
+            </div>
+        </div>
+    </div>
+}
 
 @code {
     [SupplyParameterFromQuery(Name = "makina")] public string? QMakina { get; set; }
@@ -207,11 +300,130 @@
     private List<string> _sorumlular = new();
     private bool _calisiyor;
 
+    // ---- Tamamlama (yalnız BY yetkilileri ve yöneticiler) ----
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    private bool _yetkili;
+    private Olumsuzluk? _tamamlanan;
+    private bool _fiixHazir;
+    private List<FiixStatus> _fiixDurumlar = new();
+    private long _fiixDurumId;
+    private DateTime _tZaman = DateTime.Now;
+    private string? _tNot;
+    private bool _tGorevler = true;
+    private bool _tCalisiyor;
+    private string? _tMesaj;
+    private string? _sonuc;
+    private string _sonucTuru = "basari";
+
     protected override async Task OnInitializedAsync()
     {
         Servis.Degisti += Yenile;
         await Yukle();
+        _yetkili = await Tipler.YetkiVarMiAsync((await AuthState).User, BakimHub.Web.Services.KullaniciTipiServisi.ByTamamlamaYetkisi);
     }
+
+    private static List<IsEmri> AcikFiixWolar(Olumsuzluk o)
+        => o.IsEmirleri.Where(w => w.WoKodu is not null && w.OpenWorkAcik).ToList();
+
+    private async Task TamamlaAcAsync(Olumsuzluk o)
+    {
+        if (!_yetkili) return;
+        _tamamlanan = o;
+        _tZaman = DateTime.Now;
+        _tNot = o.Not;
+        _tGorevler = true;
+        _tMesaj = null;
+        if (AcikFiixWolar(o).Count == 0) return;
+        try
+        {
+            _fiixHazir = await FiixKapatici.HazirMiAsync();
+            if (_fiixHazir)
+            {
+                if (_fiixDurumlar.Count == 0) _fiixDurumlar = await FiixKapatici.DurumlarAsync();
+                _fiixDurumId = FiixIsEmriKapatici.VarsayilanDurum(_fiixDurumlar, iptal: false) ?? 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            _fiixHazir = false;
+            _tMesaj = "Fiix durumları okunamadı: " + ex.Message;
+        }
+    }
+
+    private void Kapat()
+    {
+        if (_tCalisiyor) return;
+        _tamamlanan = null;
+    }
+
+    /// <summary>Olumsuzluğu tamamlar; bağlı ve Fiix'te açık tüm iş emirlerini seçilen kapanış durumuna alır.</summary>
+    private async Task TamamlaAsync()
+    {
+        if (_tamamlanan is null) return;
+        var user = (await AuthState).User;
+        if (!await Tipler.YetkiVarMiAsync(user, BakimHub.Web.Services.KullaniciTipiServisi.ByTamamlamaYetkisi))
+        {
+            _tMesaj = "Tamamlama yetkiniz yok (yalnız BY yetkilileri ve yöneticiler).";
+            return;
+        }
+        var fiixKapat = _fiixHazir && AcikFiixWolar(_tamamlanan).Count > 0;
+        if (fiixKapat && _fiixDurumId == 0)
+        {
+            _tMesaj = "Fiix'teki yeni durumu seçin (Closed / Completed).";
+            return;
+        }
+
+        _tCalisiyor = true;
+        _tMesaj = null;
+        var id = _tamamlanan.Id;
+        try
+        {
+            var form = await Servis.GetirAsync(id) ?? throw new InvalidOperationException("Kayıt bulunamadı.");
+            form.Durum = OlumsuzlukDurumu.Tamamlandi;
+            form.TamamlanmaTarihi = _tZaman.Date;
+            await Servis.KaydetAsync(form);
+
+            var mesaj = $"#{id} tamamlandı.";
+            var tur = "basari";
+            if (fiixKapat)
+            {
+                try
+                {
+                    var sonuclar = await FiixKapatici.UygulaAsync(new FiixKapatmaIstegi(
+                        id, FiixKapanisSecimi.Kapat, _fiixDurumId, _tNot, _tGorevler, _tZaman,
+                        user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "",
+                        user.Identity?.Name ?? "",
+                        BakimHub.Web.Services.ClaimsExtensions.GetDisplayName(user)));
+                    var ok = sonuclar.Count(x => x.Basarili);
+                    mesaj += $" Fiix: {ok}/{sonuclar.Count} iş emri kapatıldı.";
+                    var hatalar = sonuclar.Where(x => !x.Basarili).Select(x => $"WO {x.WoKodu}: {x.Mesaj}").ToList();
+                    if (hatalar.Count > 0)
+                    {
+                        mesaj += " Kapatılamayanlar → " + string.Join(" · ", hatalar) + ". Kayıt sayfasından tekrar deneyebilirsiniz.";
+                        tur = "uyari";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    mesaj += " Fiix'e uygulanamadı: " + ex.Message + ". Kayıt sayfasından \"Fiix'e uygula\" ile tekrar deneyin.";
+                    tur = "uyari";
+                }
+            }
+            _sonuc = mesaj;
+            _sonucTuru = tur;
+            _tamamlanan = null;
+            await Yukle();
+        }
+        catch (Exception ex)
+        {
+            _tMesaj = "Tamamlanamadı: " + ex.Message;
+        }
+        finally
+        {
+            _tCalisiyor = false;
+        }
+    }
+
 
     protected override void OnParametersSet()
     {

@@ -3,12 +3,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BakimHub.Web.Services;
 
+/// <param name="IsEnabled">Kullanıcıya ayrıca verilmiş ek yetki (UserAppMappings).</param>
+/// <param name="TiptenGelir">Kullanıcının tipinde bu modül açık.</param>
 public sealed record UserAppAccessRow(
     HubApplication App,
     bool IsEnabled,
     string? ExternalUserName,
     bool HasSecret,
-    DateTime? CredentialUpdatedAt);
+    DateTime? CredentialUpdatedAt,
+    bool TiptenGelir = false,
+    string? TipAdi = null)
+{
+    /// <summary>Kullanıcı bu uygulamaya erişebiliyor mu (tipten ya da ek yetkiyle)?</summary>
+    public bool Etkin => IsEnabled || TiptenGelir;
+}
 
 /// <summary>Uygulama tanımları ve kullanıcı-uygulama yetki/kimlik eşleştirmeleri.</summary>
 public sealed class AppCatalogService(
@@ -27,11 +35,11 @@ public sealed class AppCatalogService(
 
     public async Task<Dictionary<int, int>> GetUserCountsAsync()
     {
+        // Tipten gelen + ek yetkiler (kullanıcı başına bir kez sayılır)
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.UserAppMappings.Where(m => m.IsEnabled)
-            .GroupBy(m => m.ApplicationId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.Count);
+        var erisimler = await KullaniciTipiServisi.TumErisimlerAsync(db);
+        return erisimler.Values.SelectMany(x => x)
+            .GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
     }
 
     public async Task<HubApplication> SaveAsync(HubApplication input)
@@ -81,12 +89,13 @@ public sealed class AppCatalogService(
 
     // ---------- Kullanıcının gördüğü uygulamalar ----------
 
+    /// <summary>Kullanıcının erişebildiği aktif uygulamalar: tipinin modülleri + ek yetkileri.</summary>
     public async Task<List<HubApplication>> GetUserAppsAsync(string userId)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.UserAppMappings.AsNoTracking()
-            .Where(m => m.UserId == userId && m.IsEnabled && m.Application!.IsActive)
-            .Select(m => m.Application!)
+        var idler = (await KullaniciTipiServisi.ErisimliUygulamaIdleriAsync(db, userId)).ToList();
+        return await db.Applications.AsNoTracking()
+            .Where(a => idler.Contains(a.Id) && a.IsActive)
             .OrderBy(a => a.SortOrder).ThenBy(a => a.Name)
             .ToListAsync();
     }
@@ -95,10 +104,17 @@ public sealed class AppCatalogService(
     public async Task<HubApplication?> GetUserAppAsync(string userId, int appId)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.UserAppMappings.AsNoTracking()
-            .Where(m => m.UserId == userId && m.ApplicationId == appId && m.IsEnabled && m.Application!.IsActive)
-            .Select(m => m.Application!)
-            .FirstOrDefaultAsync();
+        var idler = (await KullaniciTipiServisi.ErisimliUygulamaIdleriAsync(db, userId)).ToList();
+        if (!idler.Contains(appId)) return null;
+        return await db.Applications.AsNoTracking().FirstOrDefaultAsync(a => a.Id == appId && a.IsActive);
+    }
+
+    /// <summary>Hub içindeki tüm aktif modüller (adres kontrolü için: yetkisi olmayan modül sayfası açılmaz).</summary>
+    public async Task<List<HubApplication>> GetHubModulesAsync()
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Applications.AsNoTracking()
+            .Where(a => a.IntegrationType == IntegrationType.HubModule && a.IsActive).ToListAsync();
     }
 
     // ---------- Yetki / kimlik eşleştirme ----------
@@ -111,14 +127,16 @@ public sealed class AppCatalogService(
             .OrderBy(a => a.SortOrder).ThenBy(a => a.Name).ToListAsync();
         var maps = await db.UserAppMappings.AsNoTracking()
             .Where(m => m.UserId == userId).ToDictionaryAsync(m => m.ApplicationId);
+        var (tiptenGelen, tipAdi) = await KullaniciTipiServisi.TiptenGelenlerAsync(db, userId);
 
         var rows = apps.Select(a =>
         {
             maps.TryGetValue(a.Id, out var m);
             return new UserAppAccessRow(a, m?.IsEnabled == true, m?.ExternalUserName,
-                !string.IsNullOrEmpty(m?.ProtectedSecret), m?.CredentialUpdatedAt);
+                !string.IsNullOrEmpty(m?.ProtectedSecret), m?.CredentialUpdatedAt,
+                tiptenGelen.Contains(a.Id), tipAdi);
         });
-        if (onlyEnabled) rows = rows.Where(r => r.IsEnabled && r.App.IsActive);
+        if (onlyEnabled) rows = rows.Where(r => r.Etkin && r.App.IsActive);
         return rows.ToList();
     }
 
